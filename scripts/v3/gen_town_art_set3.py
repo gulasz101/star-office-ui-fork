@@ -292,7 +292,7 @@ def cmd_assemble(args):
                 "texture_px": fit["canvas_px"],
                 "fit": fit, "key_colour": list(key)}
         manifest = _manifest(asset, seed=seed, prompt=prompt, source_file=raw.name,
-                             output_file=f"props/{aid}.png", output_dims=asset["texture_px"], extra=meta)
+                             output_file=f"props/{aid}.png", output_dims=fit["canvas_px"], extra=meta)
         (OUT / "props" / f"{aid}.png.manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         results[aid] = {"kind": "prop", "path": f"props/{aid}.png"}
         print(f"[asm ] {aid:18s} prop {asset['texture_px']}")

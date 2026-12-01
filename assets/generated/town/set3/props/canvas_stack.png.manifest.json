@@ -10,7 +10,7 @@
   "output_file": "props/canvas_stack.png",
   "output_dims": [
     48,
-    40
+    47
   ],
   "palette_colors": 32,
   "palette": [
@@ -48,7 +48,7 @@
     "#7fbf6a"
   ],
   "palette_name": "office-01",
-  "created_at": "2026-12-01T04:41:46.754299+00:00",
+  "created_at": "2026-12-01T04:43:07.627266+00:00",
   "asset_key": "canvas_stack",
   "kind": "prop",
   "view": "top-down 3/4",

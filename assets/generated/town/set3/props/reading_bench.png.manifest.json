@@ -10,7 +10,7 @@
   "output_file": "props/reading_bench.png",
   "output_dims": [
     64,
-    44
+    54
   ],
   "palette_colors": 32,
   "palette": [
@@ -48,7 +48,7 @@
     "#7fbf6a"
   ],
   "palette_name": "office-01",
-  "created_at": "2026-12-01T04:41:46.950544+00:00",
+  "created_at": "2026-12-01T04:43:07.824549+00:00",
   "asset_key": "reading_bench",
   "kind": "prop",
   "view": "top-down 3/4",

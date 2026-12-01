@@ -10,7 +10,7 @@
   "output_file": "props/desk_back.png",
   "output_dims": [
     64,
-    64
+    70
   ],
   "palette_colors": 32,
   "palette": [
@@ -48,7 +48,7 @@
     "#7fbf6a"
   ],
   "palette_name": "office-01",
-  "created_at": "2026-12-01T04:41:45.574953+00:00",
+  "created_at": "2026-12-01T04:43:06.447173+00:00",
   "asset_key": "desk_back",
   "kind": "prop",
   "view": "top-down 3/4",

@@ -17,9 +17,11 @@ The three steps are deliberately separate, because each has its own failure mode
            the palette (it is what the shipped office/town art was quantised through),
            so a second copy here would be a second source of truth.
 
-House footprint: the renderer draws a house on a PLOT_W x PLOT_H tile lot with a one
-tile inset on each side (`frontend/v3/src/town.js`, HOUSE_INSET = 1), so the sprite is
-(PLOT_W - 2) x (PLOT_H - 2) tiles = 10 x 8 tiles at TILE = 32 px = 320 x 256.
+Sprite size: the town is drawn in one 2:1 isometric projection, so a tile is a 32 x 16 px
+diamond (`TILE_W`, `TILE_H`; frontend/v3/src/iso.js) and a `w` x `h` tile footprint covers
+`(w + h) * 16` x `(w + h) * 8` px on screen. A subject's sprite adds its lift (the object's
+height in px) on top of that box, so the renderer can place it by its footprint alone:
+`sprite_size([10, 8, 144])` is the 288 x 288 px cottage.
 """
 
 from __future__ import annotations
@@ -38,7 +40,24 @@ if str(V3_SCRIPTS) not in sys.path:
 # The one palette. `gen_office01_art` declares it once for every v3 asset (AC3 of SOU-158).
 import gen_office01_art as base  # noqa: E402  (path set up above)
 
-HOUSE_FOOTPRINT = (320, 256)
+# One tile of the town: a 32 x 16 px diamond in the 2:1 isometric projection.
+TILE_W = 32
+TILE_H = 16
+
+
+def sprite_size(footprint) -> tuple[int, int]:
+    """`[w, h, lift]` in tiles and px -> the sprite's (width, height) in px.
+
+    The screen bounding box of a w x h tile diamond is (w + h) half-tiles wide and
+    (w + h) quarter-tiles tall; the lift is the object's own height above that box.
+    """
+    w, h, lift = footprint
+    return ((w + h) * (TILE_W // 2), (w + h) * (TILE_H // 2) + lift)
+
+
+# The house subject (10 x 8 tiles, lift 144) is the default everywhere: it is what a
+# caller that names no subject gets, and it is the size the renderer places a house at.
+HOUSE_FOOTPRINT = sprite_size([10, 8, 144])
 
 PALETTE = {name: rgb for (name, _hex), rgb in zip(base.PALETTE, base.PALETTE_RGB)}
 PALETTE_RGB = list(PALETTE.values())

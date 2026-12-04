@@ -20,17 +20,22 @@ Backends: Gemini first (gemini-3.1-flash-image held the camera in 6/6 calls, GUL
 FLUX.2-klein-4B as the fallback that needs no network and no paid key.
 
 Output, per image, under <out-root>/<batch>/:
-    <kind>_v<n>.png             the sprite: keyed, fitted to 320x256, set-1 palette
+    <kind>_v<n>.png             the sprite: keyed, fitted to its subject's size, set-1 palette
     <kind>_v<n>.raw.png         the untouched generation
-    <kind>_v<n>.png.manifest.json   model, prompt, seed, size, palette, camera faults
+    <kind>_v<n>.png.manifest.json   model, prompt, seed, size, palette, size/border/colour faults
 
 A batch directory is write-once. A second run into the same batch refuses (exit 1)
 BEFORE it calls the backend: re-running a batch must never silently mix two generations
 under one manifest set, and it must never cost money for images it then overwrites.
 
 Prompts are data, not code: scripts/art/prompts.json holds the camera block, the roof
-nudge, the props add and one subject line per house kind / prop. The camera block is
-repeated verbatim in every prompt on purpose - that repetition IS the style lock.
+nudge, the props add, the cowork add and one subject line per house kind, yard prop, cowork
+part and interior furniture piece. The camera block is repeated verbatim in every prompt on
+purpose - that repetition IS the style lock.
+
+Every subject has a footprint of w x h tiles and a lift in px in the same file, and its
+sprite is `sprite_size(footprint)` (postprocess.py): the bounding box of its footprint in the
+town's 2:1 isometric projection plus the object's height.
 """
 
 from __future__ import annotations
@@ -57,8 +62,8 @@ from postprocess import (  # noqa: E402  (same directory, plain module import)
     PALETTE_NAME,
     check_sprite,
     postprocess,
+    sprite_size,
 )
-from perspective import perspective_faults  # noqa: E402
 
 # Measured, not guessed: GUL-2581 spent ~$0.40 on six gemini-3.1-flash-image calls.
 PRICE_PER_IMAGE_USD = 0.067
@@ -67,7 +72,20 @@ GEMINI_MODEL = "gemini-3.1-flash-image"
 FLUX_MODEL = "black-forest-labs/FLUX.2-klein-4B"
 DEFAULT_FLUX_PYTHON = "~/.venvs/sou-flux/bin/python"
 
-PROMPT_KEYS = ("camera", "roof", "prop_add", "houses", "props")
+PROMPT_KEYS = (
+    "camera",
+    "roof",
+    "prop_add",
+    "cowork_add",
+    "houses",
+    "props",
+    "cowork",
+    "furniture",
+    "footprints",
+)
+
+# The four subject sections: a kind is looked up in all of them, in this order.
+SECTIONS = ("houses", "props", "cowork", "furniture")
 
 
 def _die(message: str):
@@ -97,12 +115,32 @@ def load_prompts(path=PROMPTS_PATH) -> dict:
     return data
 
 
+def section_of(prompts: dict, name: str):
+    """The section a subject lives in, or None when prompts.json does not know it."""
+    for section in SECTIONS:
+        if name in prompts[section]:
+            return section
+    return None
+
+
 def prompt_for(prompts: dict, name: str) -> str:
-    text = prompts["houses"].get(name) or prompts["props"].get(name)
-    if not text:
-        known = sorted(list(prompts["houses"]) + list(prompts["props"]))
-        _die(f"no prompt for {name!r}; known kinds and props: {', '.join(known)}")
-    return text
+    section = section_of(prompts, name)
+    if not section:
+        known = sorted(n for section in SECTIONS for n in prompts[section])
+        _die(f"no prompt for {name!r}; known subjects: {', '.join(known)}")
+    return prompts[section][name]
+
+
+def footprint_for(prompts: dict, name: str) -> tuple[int, int, int]:
+    """(w, h, lift) for one subject; a subject without one is an error, not a guess."""
+    footprint = prompts["footprints"].get(name)
+    if not footprint:
+        _die(f"no footprint for {name!r} in prompts.json - every subject needs [w, h, lift]")
+    return tuple(footprint)
+
+
+def size_for(prompts: dict, name: str) -> tuple[int, int]:
+    return sprite_size(footprint_for(prompts, name))
 
 
 def _kind_list(raw, prompts):
@@ -110,7 +148,7 @@ def _kind_list(raw, prompts):
         names = [part.strip() for part in raw.split(",") if part.strip()]
     else:
         names = list(prompts["houses"])
-    unknown = [n for n in names if n not in prompts["houses"] and n not in prompts["props"]]
+    unknown = [n for n in names if not section_of(prompts, n)]
     if unknown:
         _die(f"unknown kind(s) {unknown} - see scripts/art/prompts.json")
     return names
@@ -141,6 +179,8 @@ class FluxBackend:
             )
         self.python = python
         self.worker = Path(worker) if worker else ART_DIR / "flux_worker.py"
+        # run() sets this to the subject's size, so the worker paints the right canvas.
+        self.size = HOUSE_FOOTPRINT
 
     def generate(self, prompt: str, seed: int) -> bytes:
         with tempfile.TemporaryDirectory(prefix="sou-art-flux-") as tmp:
@@ -148,7 +188,7 @@ class FluxBackend:
             out = Path(tmp) / "raw.png"
             job.write_text(
                 json.dumps(
-                    {"prompt": prompt, "seed": seed, "size": list(HOUSE_FOOTPRINT)}
+                    {"prompt": prompt, "seed": seed, "size": list(self.size)}
                 )
             )
             proc = subprocess.run(
@@ -181,14 +221,29 @@ def _seed_for(seed: int, index: int, variant: int) -> int:
     return seed + index * 100 + (variant - 1)
 
 
+def _set_backend_size(backend, size) -> None:
+    """Tell a backend that paints on its own canvas (FLUX) the subject's size.
+
+    Duck-typed on purpose: the Gemini path and the fakes in the tests take a prompt and a
+    seed only, so a `size` attribute is a capability, not part of the backend contract.
+    """
+    if hasattr(backend, "size"):
+        backend.size = size
+
+
 def run(backend, kinds, out_root, batch, variants=1, prompts=None, seed=0) -> list[dict]:
     """Generate `variants` images per kind into <out_root>/<batch>; return the manifests.
 
+    Each sprite is fitted to `sprite_size(footprint)` of its own subject.
     Raises SystemExit(1) when the batch already holds files, before any generate() call.
     """
     prompts = prompts or load_prompts()
     out_root = Path(out_root)
     batch_dir = out_root / batch
+
+    # Every subject is resolved up front: an unknown kind or a missing footprint is an error
+    # before a batch directory exists and long before a backend is called.
+    plan = [(kind, prompt_for(prompts, kind), size_for(prompts, kind)) for kind in kinds]
 
     if batch_dir.exists():
         existing = [p for p in batch_dir.rglob("*") if p.is_file()]
@@ -200,8 +255,8 @@ def run(backend, kinds, out_root, batch, variants=1, prompts=None, seed=0) -> li
     batch_dir.mkdir(parents=True, exist_ok=True)
 
     manifests: list[dict] = []
-    for index, kind in enumerate(kinds):
-        text = prompt_for(prompts, kind)
+    for index, (kind, text, size) in enumerate(plan):
+        _set_backend_size(backend, size)
         for variant in range(1, variants + 1):
             image_seed = _seed_for(seed, index, variant)
             data = backend.generate(text, image_seed)
@@ -211,12 +266,11 @@ def run(backend, kinds, out_root, batch, variants=1, prompts=None, seed=0) -> li
             raw_name = f"{kind}_v{variant}.raw.png"
             raw.save(batch_dir / raw_name)
 
-            sprite = postprocess(data, size=HOUSE_FOOTPRINT)
+            sprite = postprocess(data, size=size)
             png_name = f"{kind}_v{variant}.png"
             sprite.save(batch_dir / png_name)
 
-            faults = check_sprite(sprite, size=HOUSE_FOOTPRINT)
-            faults += perspective_faults(sprite)
+            faults = check_sprite(sprite, size=size)
 
             manifest = {
                 "kind": kind,
@@ -225,7 +279,7 @@ def run(backend, kinds, out_root, batch, variants=1, prompts=None, seed=0) -> li
                 "model": backend.model,
                 "prompt": text,
                 "seed": image_seed,
-                "size": list(HOUSE_FOOTPRINT),
+                "size": list(size),
                 "raw": raw_name,
                 "png": png_name,
                 "palette": PALETTE_NAME,
@@ -251,8 +305,11 @@ def dry_run(prompts, kinds, variants, backend, out_root, batch) -> int:
     print(f"# backend: {backend}   batch: {Path(out_root) / batch}")
     print(f"# {count} image(s) = {len(kinds)} kind(s) x {variants} variant(s)")
     for kind in kinds:
-        section = "house" if kind in prompts["houses"] else "prop"
-        print(f"\n== {kind} ({section})")
+        section = section_of(prompts, kind) or "?"
+        label = section[:-1] if section.endswith("s") else section
+        width, height = size_for(prompts, kind)
+        print(f"\n== {kind} ({label})")
+        print(f"size: {width}x{height}")
         print(prompt_for(prompts, kind))
     print(
         f"\nESTIMATE: {count} images, "
@@ -304,7 +361,7 @@ def main(argv=None) -> int:
     faults = sum(1 for m in manifests if m["faults"])
     print(
         f"\n{len(manifests)} sprite(s) in {Path(args.out_root) / args.batch}; "
-        f"{len(manifests) - faults} clean, {faults} with camera/palette faults"
+        f"{len(manifests) - faults} clean, {faults} with size/border/colour faults"
     )
     return 0
 

@@ -6,6 +6,7 @@ import { CameraRig } from './camera.js';
 import { loaderProgress, loaderDone } from './loader.js';
 import { weather, Cats, ensureWeatherTextures } from './ambience.js';
 import { RoomCard } from './card.js';
+import { project, unproject, tileCentre } from './iso.js';
 import { Roster } from './roster.js';
 import { detectFace, agentsUrl, feedUrl, normalise } from './api.js';
 import { ROOM_TYPES, PROP_ART, SHEET_PROPS, setPersonalities, setPersonality, hasPersonality } from './rooms.js';
@@ -169,7 +170,9 @@ class OfficeScene extends Phaser.Scene {
     // the recording hook this ticket asks for: window.__lodge.cats.force('fight') runs one
     // interaction on the nearest pair, ignoring the roll and the cooldown (a second fight while one
     // is already on screen is still refused — that rule has no exception)
-    window.__lodge = { cats: this.cats, scene: this };
+    // GUL-2703: the same handle exposes the town's one projection, so the browser checks read
+    // tile -> world px from iso.js instead of carrying a top-down TILE of their own.
+    window.__lodge = { cats: this.cats, scene: this, iso: { project, unproject, tileCentre } };
 
     const toggleDebug = () => {
       for (const o of this.building.offices.values()) o.toggleDebug();

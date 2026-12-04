@@ -2,11 +2,12 @@
 """Framing browser check (GUL-2584 AC-4): does the Lodge town really fill the window?
 
 The Node tests prove the framing arithmetic. They cannot prove the page uses it: the camera
-has to land on 0.5 at 1280x800 and at 1920x1080, the town has to reach the right-hand edge
-of the screen instead of ending in a black void, a house, a character and a name label have
-to stay readable, the drag has to pan, and the town page must not pay for the corridor's art.
-So this script starts the real backend, opens the real `/v3/` page in a headed Chromium and
-looks at the real screen.
+has to land on the I1 overview zooms (0.5 at 1280x800, 1 at 1440x900 and 1920x1080), the town
+has to reach the right-hand edge of the screen instead of ending in a black void, a house, a
+character and a name label have to stay readable, the drag has to pan, and the town page must
+not pay for the corridor's art. So this script starts the real backend, opens the real `/v3/`
+page in a headed Chromium and looks at the real screen. Tile-to-world px comes from the one
+projection the page exposes as `window.__lodge.iso` (GUL-2703).
 
 Playwright is not a project dependency and CI has no display, so `scripts/check.sh` never
 runs this; the check is:
@@ -17,14 +18,15 @@ runs this; the check is:
 Steps (the numbers are the ones the ticket uses):
 
   1. start `backend/app.py` on a free port with a throwaway SQLite database, wait for `/v3/`
-  2. 1280x800: the overview lands on zoom 0.5, centred on the town's own focus
+  2. 1280x800: the overview lands on zoom 0.5, centred on the town's own focus, and that
+     focus is `iso.tileCentre` of the plaza's centre
   3. the camera shows only world, never the background: the right 40 % of the screen holds
      fewer than 2 % background pixels
   4. a house is >= 96, a character >= 24 and a name label >= 12 screen px, and the label is
      drawn from the resident's own name
   5. zooming out by hand stops at the overview zoom and the right 40 % is still filled
   6. dragging pans the camera and stays inside the world
-  7. 1920x1080 repeats steps 2-6 at the same 0.5 overview zoom
+  7. 1440x900 and 1920x1080 repeat steps 2-6 at the I1 zoom 1
   8. request accounting: the town page fetches no corridor-only file and no more than 190
      files, while the corridor page still fetches its own room maps
 
@@ -88,10 +90,11 @@ CORRIDOR_ONLY = (
 MIN_HOUSE_PX = 96
 MIN_CHAR_PX = 24
 MIN_LABEL_PX = 12
-# view, expected overview zoom
+# view, expected overview zoom (I1: 0.5 on the laptop, 1 on the two bigger screens)
 VIEWS = [
     ('1280x800', {'width': 1280, 'height': 800}, 0.5),
-    ('1920x1080', {'width': 1920, 'height': 1080}, 0.5),
+    ('1440x900', {'width': 1440, 'height': 900}, 1),
+    ('1920x1080', {'width': 1920, 'height': 1080}, 1),
 ]
 
 
@@ -218,6 +221,7 @@ READ_FRAMING = """
   const resident = [...town.offices.values()][0] || null;
   const label = resident && resident.nameplate ? resident.nameplate : null;
   const sprite = resident && resident.character ? resident.character.sprite : null;
+  const c = town.layout.centre;
   return {
     zoom: cam.zoom,
     scrollX: cam.scrollX,
@@ -226,6 +230,7 @@ READ_FRAMING = """
     view: { x: view.x, y: view.y, w: view.width, h: view.height },
     world: { x: world.x, y: world.y, w: world.width, h: world.height },
     focus: town.overviewFocus,
+    isoFocus: window.__lodge.iso.tileCentre(c.x, c.y),
     houseWidth: town.houseWidth,
     houseScreen: town.houseWidth * cam.zoom,
     charScreen: sprite ? sprite.displayHeight * cam.zoom : null,
@@ -334,6 +339,10 @@ def check_view(page, label: str, expected_zoom: float, shots: dict) -> None:
     if not (view['x'] - eps <= focus['x'] <= view['x'] + view['w'] + eps
             and view['y'] - eps <= focus['y'] <= view['y'] + view['h'] + eps):
         raise Failure(f'2 {label}: the view {view} does not hold the town focus {focus}')
+    iso_focus = state['isoFocus']
+    if abs(iso_focus['x'] - focus['x']) > eps or abs(iso_focus['y'] - focus['y']) > eps:
+        raise Failure(f'2 {label}: window.__lodge.iso.tileCentre gives {iso_focus}, '
+                      f'but the overview focuses {focus}')
     print(f'step 2 ok ({label}): overview zoom {state["zoom"]} holds the cowork centre {focus}')
 
     # ---- step 3: the right of the screen is town, not void --------------------------------

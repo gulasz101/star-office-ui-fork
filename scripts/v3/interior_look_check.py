@@ -157,6 +157,22 @@ def look(page) -> dict:
     return state
 
 
+def project(tx: float, ty: float) -> tuple[float, float]:
+    """Tile coordinates -> world px: the 2:1 projection of frontend/v3/src/iso.js."""
+    return (tx - ty) * TILE / 2, (tx + ty) * TILE / 4
+
+
+def house_box(house: dict) -> dict:
+    """isoBox() in frontend/v3/src/iso.js: a house footprint's projected world-px box."""
+    w, h = house['w'], house['h']
+    return {
+        'x': project(house['tx'] - h, house['ty'])[0],
+        'y': project(house['tx'], house['ty'])[1],
+        'w': (w + h) * TILE / 2,
+        'h': (w + h) * TILE / 4,
+    }
+
+
 def town_tile_palette(name: str) -> set[tuple[int, int, int]]:
     path = os.path.join(REPO, 'frontend/v3/assets/town/tiles', f'{name}.png')
     colours_seen: set[tuple[int, int, int]] = set()
@@ -263,9 +279,10 @@ def run(workdir: str, headless: bool) -> None:
                     raise Failure(f'2 the clicked house is still at alpha {alphas.get(index)}: {alphas}')
                 kind = state['kind']
                 rect = house_rect(page, state['house'])
-                room = crop(page, {'x': state['house']['tx'] * TILE + 2 * TILE,
-                                   'y': state['house']['ty'] * TILE + 2 * TILE,
-                                   'w': 6 * TILE, 'h': 6 * TILE})
+                box = house_box(state['house'])
+                room = crop(page, {'x': box['x'] + box['w'] * 0.25,
+                                   'y': box['y'] + box['h'] * 0.25,
+                                   'w': box['w'] * 0.5, 'h': box['h'] * 0.5})
                 room.save(os.path.join(workdir, '2-room.png'))
                 floor = tile_palette(f'floor_{kind}')
                 wall = tile_palette(f'wall_{kind}')
@@ -338,8 +355,7 @@ def run(workdir: str, headless: bool) -> None:
                 if not (sprite['y'] - TILE <= plate['y'] <= sprite['y'] + TILE * 1.5):
                     raise Failure(
                         f'4 the nameplate y {plate["y"]:.0f} is not under the character at {sprite["y"]:.0f}')
-                door_y = state['door']['ty'] * TILE + TILE + 2
-                door_x = state['door']['tx'] * TILE + TILE / 2
+                door_x, door_y = project(state['door']['tx'] + 0.5, state['door']['ty'] + 0.5)
                 at_door = abs(plate['x'] - door_x) < 2 and abs(plate['y'] - door_y) < 2
                 if at_door and abs(sprite['x'] - door_x) > TILE / 2:
                     raise Failure(
@@ -365,10 +381,13 @@ def run(workdir: str, headless: bool) -> None:
                         f'5 these fence pieces are placeholders, not the published art: '
                         f'{sorted(flat_fences)}')
                 plot = state['plot']
-                edge = {'x': plot['tx'] * TILE,
-                        'y': (plot['ty'] + plot['h'] - 1) * TILE,
-                        'w': plot['w'] * TILE,
-                        'h': TILE}
+                ty_bottom = plot['ty'] + plot['h'] - 1
+                edge = {'x': project(plot['tx'], ty_bottom + 1)[0],
+                        'y': project(plot['tx'], ty_bottom)[1],
+                        'w': project(plot['tx'] + plot['w'], ty_bottom)[0]
+                             - project(plot['tx'], ty_bottom + 1)[0],
+                        'h': project(plot['tx'] + plot['w'], ty_bottom + 1)[1]
+                             - project(plot['tx'], ty_bottom)[1]}
                 edge_img = crop(page, edge)
                 edge_img.save(os.path.join(workdir, '5-edge.png'))
                 edge_colours = colours(edge_img)
@@ -387,9 +406,10 @@ def run(workdir: str, headless: bool) -> None:
 
                 # ---- step 6: the rug is flat and not green --------------------------
                 house = state['house']
-                left = house['tx'] * TILE
-                right = (house['tx'] + house['w']) * TILE
-                inside = {'y': (house['ty'] - 1) * TILE, 'h': (house['h'] + 2) * TILE}
+                box = house_box(house)
+                left = box['x']
+                right = box['x'] + box['w']
+                inside = {'y': box['y'], 'h': box['h']}
                 rugs = [rug for rug in state['rugs']
                         if rug['visible'] and left <= rug['x'] <= right
                         and inside['y'] <= rug['y'] <= inside['y'] + inside['h']]

@@ -5,6 +5,8 @@ The Node tests prove the layout arithmetic and the tile names. They cannot prove
 looks like the plan: the ring road has to reach the screen as dirt, the plaza as stone, the
 pond as water, and the old blue-grey road art has to be gone. So this script starts the real
 backend, opens the real `/v3/` page in a headed Chromium at 1920x1080 and reads the pixels.
+Tile-to-world px is the town's one 2:1 projection (frontend/v3/src/iso.js), so `project()`
+here must stay the same numbers (GUL-2703).
 
 Playwright is not a project dependency and CI has no display, so `scripts/check.sh` never
 runs this. The check is:
@@ -15,7 +17,7 @@ runs this. The check is:
 Steps:
 
   1. start `backend/app.py` on a free port with a throwaway SQLite database, wait for `/v3/`
-  2. the overview lands on zoom 0.5 (the A1 ladder's floor for the bigger town)
+  2. the overview lands on the I1 zoom 1 (a house stays readable in isometric)
   3. at least 90 % of the sampled road tiles are dirt-coloured, and every one of them is:
      their pixels come from the shipped road art after `DIRT_SWAP`, not from the old stone
      palette
@@ -49,7 +51,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 TILE = 32
 AGENTS = [f'agent-{i}' for i in range(6)]
 VIEW = {'width': 1920, 'height': 1080}  # the viewport the ticket names
-EXPECTED_ZOOM = 0.5  # the A1 ladder's floor: the town is far bigger than the old office
+EXPECTED_ZOOM = 1  # the I1 overview zoom at 1920x1080 (GUL-2703)
 NOON = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone(timedelta(hours=1)))
 
 MIN_DIRT = 0.40  # of one road tile's pixels, so a half-grass edge tile still counts
@@ -205,9 +207,15 @@ def settle(page, timeout: float = 15.0) -> dict:
 # Pixel helpers
 # ---------------------------------------------------------------------------
 
+def project(tx: float, ty: float) -> tuple[float, float]:
+    """Tile coordinates -> world px: the 2:1 projection of frontend/v3/src/iso.js."""
+    return (tx - ty) * TILE / 2, (tx + ty) * TILE / 4
+
+
 def screen_of(tx: float, ty: float, view: dict, zoom: float) -> tuple[float, float]:
     """Screen px of the middle of town tile (tx, ty) for the camera's current view."""
-    return ((tx + 0.5) * TILE - view['x']) * zoom, ((ty + 0.5) * TILE - view['y']) * zoom
+    px, py = project(tx + 0.5, ty + 0.5)
+    return (px - view['x']) * zoom, (py - view['y']) * zoom
 
 
 def share(img: Image.Image, cx: float, cy: float, half: int, test) -> float | None:

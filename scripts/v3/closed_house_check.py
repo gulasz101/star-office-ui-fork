@@ -123,23 +123,29 @@ PLOT_W_TILES = 12
 PLOT_H_TILES = 10
 HOUSE_W_TILES = PLOT_W_TILES - 2
 HOUSE_H_TILES = PLOT_H_TILES - 2
-INSET = int(TILE * 0.6 + 0.5)
-CHIMNEY_KINDS = ('manor', 'cottage', 'workshop', 'writer', 'sandstone')
+# the house picture is (w + h) * 16 square (GUL-2703) and its roof's top corner sits 48 px
+# below the picture's top edge; the flat roof is the only thing in front of the room there
+HOUSE_PICTURE_PX = (HOUSE_W_TILES + HOUSE_H_TILES) * TILE // 2
+ROOF_TOP_PX = 48
+ROOF_BOTTOM_PX = 192
 
 
-def round_half_up(value: float) -> int:
-    return int(value + 0.5)
+def project(tx: float, ty: float) -> tuple[float, float]:
+    """Tile coordinates -> world px: the 2:1 projection of frontend/v3/src/iso.js."""
+    return (tx - ty) * TILE / 2, (tx + ty) * TILE / 4
+
+
+def house_anchor(house: dict) -> dict:
+    """houseAnchor() in frontend/v3/src/iso.js: the house picture's left and bottom edges."""
+    w, h = house['w'], house['h']
+    left = project(house['tx'] - h, house['ty'])[0]
+    bottom = project(house['tx'] + w, house['ty'] + h)[1]
+    return {'x': left, 'y': bottom}
 
 
 def window_spot(house: dict) -> dict:
-    w = HOUSE_W_TILES * TILE
-    h = HOUSE_H_TILES * TILE
-    return {
-        'x': house['tx'] * TILE + (w - INSET - round_half_up(TILE * 1.5)),
-        'y': house['ty'] * TILE + round_half_up(h * 0.46) + 14,
-        'w': TILE,
-        'h': TILE - 8,
-    }
+    anchor = house_anchor(house)
+    return {'x': anchor['x'] + 44, 'y': anchor['y'] - 124, 'w': 40, 'h': 56}
 
 
 def room_palette() -> set[tuple[int, int, int]]:
@@ -163,37 +169,44 @@ def room_palette() -> set[tuple[int, int, int]]:
 
 
 def strip_of(house: dict) -> dict:
-    """The world-px strip from the top of the house picture down to its eave row."""
+    """The world-px strip from the top of the house picture down to its lowest eave corner."""
+    anchor = house_anchor(house)
     return {
-        'x': house['tx'] * TILE,
-        'y': house['ty'] * TILE,
-        'w': house['w'] * TILE,
-        'h': round_half_up(house['h'] * TILE * 0.46),
+        'x': anchor['x'],
+        'y': anchor['y'] - HOUSE_PICTURE_PX,
+        'w': HOUSE_PICTURE_PX,
+        'h': ROOF_BOTTOM_PX,
     }
 
 
 def house_mask_holds(house: dict, kind: str, rx: float, ry: float) -> bool:
-    """True when (rx, ry), px from the house picture's top-left, is drawn by the house itself:
-    above the eave row only its gable triangle and, on some kinds, its chimney, and those
-    pixels say nothing about the room.
+    """True when (rx, ry), px from the house picture's top-left, is the house's own roof:
+    the footprint diamond lifted one wall height (96 px) in houseTexture(), and those pixels
+    say nothing about the room behind the block.
     """
-    w = house['w'] * TILE
-    h = house['h'] * TILE
-    eave_y = round_half_up(h * 0.46)
-    ridge_y = round_half_up(h * 0.12)
-    if ridge_y <= ry <= eave_y:
-        t = (ry - ridge_y) / max(1, eave_y - ridge_y)
-        left = w / 2 + (INSET - 4 - w / 2) * t
-        right = w / 2 + (w - INSET + 4 - w / 2) * t
-        if left - 1 <= rx <= right + 1:
-            return True
-    if kind in CHIMNEY_KINDS:
-        cx = round_half_up(w * 0.72)
-        cy = ridge_y + 6
-        if cx - 2 <= rx <= cx + round_half_up(TILE * 0.5) + 2 \
-                and cy - 2 <= ry <= cy + round_half_up(TILE * 0.9) + 2:
-            return True
-    return False
+    w, h = house['w'], house['h']
+    picture = (w + h) * TILE / 2
+    top = (h * TILE / 2, picture / 2 - (w + h) * TILE / 8)
+    right = (picture, top[1] + w * TILE / 2)
+    bottom = (w * TILE / 2, picture / 2 + (w + h) * TILE / 8)
+    left = (0, top[1] + h * TILE / 2)
+    lift = 96
+    corners = [(top[0], top[1] - lift), (right[0], right[1] - lift),
+               (bottom[0], bottom[1] - lift), (left[0], left[1] - lift)]
+    # a point is inside the lifted diamond when it is between its left and right edges on
+    # both the upper (top -> right) and the lower (left -> bottom) slants
+    y0, y1 = corners[0][1], corners[2][1]
+    if not (y0 - 1 <= ry <= y1 + 1):
+        return False
+    if ry <= corners[1][1]:
+        t = (ry - corners[0][1]) / max(1.0, corners[1][1] - corners[0][1])
+        lo = corners[0][0] + (corners[3][0] - corners[0][0]) * t
+        hi = corners[0][0] + (corners[1][0] - corners[0][0]) * t
+    else:
+        t = (ry - corners[1][1]) / max(1.0, corners[2][1] - corners[1][1])
+        lo = corners[3][0] + (corners[2][0] - corners[3][0]) * t
+        hi = corners[1][0] + (corners[2][0] - corners[1][0]) * t
+    return lo - 1 <= rx <= hi + 1
 
 
 def room_share(img: Image.Image, house: dict, kind: str, zoom: float, palette) -> float:
@@ -401,10 +414,10 @@ def run(workdir: str, headless: bool) -> None:
                 print(f'step 4 ok: window light parked at ({spot["x"]},{spot["y"]}) with alpha 0 '
                       f'over {samples} samples')
                 room_shot = {
-                    'x': before['house']['tx'] * TILE,
-                    'y': before['house']['ty'] * TILE,
-                    'w': 6 * TILE,
-                    'h': 4 * TILE,
+                    'x': house_anchor(before['house'])['x'],
+                    'y': house_anchor(before['house'])['y'] - HOUSE_PICTURE_PX,
+                    'w': HOUSE_PICTURE_PX,
+                    'h': HOUSE_PICTURE_PX,
                 }
                 crop(page, room_shot).save(os.path.join(workdir, '4-room.png'))
                 shots.append(os.path.join(workdir, '4-room.png'))

@@ -1,6 +1,7 @@
-// AC-5 of GUL-2336: what stands on the grass. Props are set-1 names on solid tiles
-// inside the town, never on a walkable tile or inside a house, one per tile, lamps at
-// every road crossing, a fountain and a notice board in the first free ring cell.
+// AC-5 of GUL-2336, narrowed by GUL-2612 AC-7: what stands on the grass. Props are set-1
+// names on solid tiles inside the town, never on a walkable tile or inside a house, one per
+// tile, one fountain on the plaza that no number of agents takes away, and lamps on the ring
+// road's inner corners and beside the gate.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -36,27 +37,6 @@ const town = (n) => {
   return towns.get(n);
 };
 
-// Every place where two road rectangles overlap: with 2-wide roads those are the 2x2 crossings.
-const crossings = (layout) => {
-  const out = [];
-  for (let i = 0; i < layout.roads.length; i++) {
-    for (let j = i + 1; j < layout.roads.length; j++) {
-      const a = layout.roads[i];
-      const b = layout.roads[j];
-      const x = Math.max(a.x, b.x);
-      const y = Math.max(a.y, b.y);
-      const w = Math.min(a.x + a.w, b.x + b.w) - x;
-      const h = Math.min(a.y + a.h, b.y + b.h) - y;
-      if (w > 0 && h > 0) out.push({ x, y, w, h });
-    }
-  }
-  return out;
-};
-
-// A tile touching the crossing (8-neighbourhood) but not inside it -- the crossing is road.
-const touches = (r, tx, ty) =>
-  tx >= r.x - 1 && tx <= r.x + r.w && ty >= r.y - 1 && ty <= r.y + r.h && !inRect(r, tx, ty);
-
 test('AC-5: decor is published set-1 props on solid tiles inside the town, one per tile', () => {
   const names = propNames();
   for (const n of COUNTS) {
@@ -83,26 +63,47 @@ test('AC-5: decor is published set-1 props on solid tiles inside the town, one p
   }
 });
 
-test('AC-5: the first free ring cell holds one fountain and one notice board, and a full ring holds none', () => {
+test('AC-5: the plaza keeps its one fountain whatever the agent count, and a notice board stands by the gate', () => {
   for (const n of COUNTS) {
     assert.doesNotThrow(() => townDecor(layoutTown(AGENTS.slice(0, n))), `n=${n}: townDecor does not throw`);
   }
+  for (const n of COUNTS) {
+    const { layout, decor } = town(n);
+    const fountains = decor.filter((d) => d.name === 'fountain');
+    assert.equal(fountains.length, 1, `n=${n}: exactly one fountain`);
+    assert.equal(fountains[0].tx, layout.fountain.tx, `n=${n}: the fountain is on the plaza's fountain tile`);
+    assert.equal(fountains[0].ty, layout.fountain.ty, `n=${n}: the fountain is on the plaza's fountain tile`);
+    assert.ok(inRect(layout.plaza, fountains[0].tx, fountains[0].ty), `n=${n}: the fountain stands on the plaza`);
+  }
+  // The board by the gate is the one prop the town reused from the old plaza corner.
   const two = town(2).decor;
-  assert.equal(two.filter((d) => d.name.startsWith('fountain')).length, 1, 'n=2: exactly one fountain');
   assert.equal(two.filter((d) => d.name === 'notice_board').length, 1, 'n=2: exactly one notice board');
-  const eight = town(8).decor;
-  assert.equal(eight.filter((d) => d.name.startsWith('fountain')).length, 0, 'n=8: no fountain when ring 1 is full');
 });
 
-test('AC-5: every road crossing has a lamp on a tile touching it', () => {
+test('AC-5: lamps stand on the ring road inner corners and beside the gate, never on it', () => {
   for (const n of COUNTS) {
     const { layout, decor } = town(n);
     const lamps = decor.filter((d) => d.name.startsWith('lamp'));
-    for (const crossing of crossings(layout)) {
+    assert.ok(lamps.length >= 6, `n=${n}: only ${lamps.length} lamps`);
+    const lawn = layout.lawn;
+    for (const [cx, cy] of [
+      [lawn.x, lawn.y], [lawn.x + lawn.w - 1, lawn.y],
+      [lawn.x, lawn.y + lawn.h - 1], [lawn.x + lawn.w - 1, lawn.y + lawn.h - 1],
+    ]) {
       assert.ok(
-        lamps.some((l) => touches(crossing, l.tx, l.ty)),
-        `n=${n}: no lamp touches the crossing at (${crossing.x},${crossing.y})`,
+        lamps.some((l) => Math.abs(l.tx - cx) <= 1 && Math.abs(l.ty - cy) <= 1),
+        `n=${n}: no lamp at the ring road's inner corner ${cx},${cy}`,
       );
+    }
+    // Two more flank the gate road as it leaves the plaza.
+    const gate = layout.roads.reduce((a, b) => (b.h > a.h ? b : a));
+    assert.ok(
+      lamps.filter((l) => l.ty >= layout.plaza.y + layout.plaza.h && l.ty <= gate.y + gate.h).length >= 2,
+      `n=${n}: fewer than 2 lamps beside the gate road`,
+    );
+    for (const lamp of lamps) {
+      assert.ok(!layout.roads.some((r) => inRect(r, lamp.tx, lamp.ty)), `n=${n}: lamp at ${lamp.tx},${lamp.ty} is on a road`);
+      assert.equal(inRect(layout.plaza, lamp.tx, lamp.ty), false, `n=${n}: lamp at ${lamp.tx},${lamp.ty} is on the plaza`);
     }
   }
 });

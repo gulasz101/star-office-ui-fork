@@ -189,8 +189,9 @@ test('AC-3: townHit maps plot and seat centres to their resident, road tiles to 
       for (let tx = r.x; tx < r.x + r.w && !road; tx++) {
         if (plotTiles.some((p) => inTile(p, tx, ty))) continue;
         if (inTile(layout.cowork, tx, ty)) continue;
-        // touching a plot: a road tile that runs between two of them
-        if (!plotTiles.some((p) => tx >= p.x - 1 && tx <= p.x + p.w && ty >= p.y - 1 && ty <= p.y + p.h)) continue;
+        // GUL-2612: a two-tile yard separates a house from the ring road, so a road tile
+        // runs past a house when it is within that yard of the plot.
+        if (!plotTiles.some((p) => tx >= p.x - 3 && tx <= p.x + p.w + 2 && ty >= p.y - 3 && ty <= p.y + p.h + 2)) continue;
         road = { tx, ty };
       }
     }

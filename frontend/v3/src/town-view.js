@@ -9,7 +9,7 @@ import { TILE, COLORS } from './config.js';
 import { layoutTown, buildTownGrid, townPath, PLOT_W, PLOT_H } from './town.js';
 import { townAgentsFor } from './rooms.js';
 import { townZones, isNight, houseLook } from './town-life.js';
-import { groundTileAt, TOWN_TILE_NAMES } from './town-tiles.js';
+import { groundTileAt, TOWN_TILE_NAMES, swapColours } from './town-tiles.js';
 import { townDecor, TOWN_PROP_NAMES } from './town-decor.js';
 import {
   VARIANTS, interiorVariant, houseGrid, houseAlphas, homeTarget, loopsFor, tiledData, isFloorProp,
@@ -211,6 +211,26 @@ const colourOf = (name) => {
   return (0x50 + (h & 0x5f)) << 16 | (0x50 + ((h >>> 8) & 0x5f)) << 8 | (0x50 + ((h >>> 16) & 0x5f));
 };
 
+/**
+ * The dirt ring road (GUL-2612 AC-6): the shipped road art is blue-grey stone, and the art
+ * contract has no dirt road tile, so each road tile is repainted once through swapColours as
+ * it is laid down, and cached under `dirt-road-<name>`.
+ */
+function dirtRoadTexture(scene, name) {
+  const key = `dirt-road-${name}`;
+  if (scene.textures.exists(key)) return key;
+  const src = scene.textures.get(placeholder(scene, townTileKey(name), name)).getSourceImage();
+  const tex = scene.textures.createCanvas(key, src.width, src.height);
+  const c = tex.context;
+  c.imageSmoothingEnabled = false;
+  c.drawImage(src, 0, 0);
+  const img = c.getImageData(0, 0, src.width, src.height);
+  swapColours(img.data);
+  c.putImageData(img, 0, 0);
+  tex.refresh();
+  return key;
+}
+
 /** A solid tile-sized texture under the real key, for whatever art has not landed yet. */
 function placeholder(scene, key, name) {
   if (scene.textures.exists(key)) return key;
@@ -363,9 +383,10 @@ export class Town {
     this.updateShade();
   }
 
-  // the whole town in world px
+  // the whole town in world px: the layout's own bounds, grass margin excluded
   get bounds() {
-    return new Phaser.Geom.Rectangle(0, 0, this.layout.width * TILE, this.layout.height * TILE);
+    const b = this.layout.bounds;
+    return new Phaser.Geom.Rectangle(b.x * TILE, b.y * TILE, b.w * TILE, b.h * TILE);
   }
 
   // the plots, the cowork and the roads, without the grass: what the overview frames
@@ -374,10 +395,10 @@ export class Town {
     return new Phaser.Geom.Rectangle(f.x, f.y, f.w, f.h);
   }
 
-  /** GUL-2584: the world-px point the overview centres on — the cowork's centre. */
+  /** GUL-2584, GUL-2612: the world-px point the overview centres on — the plaza's centre. */
   get overviewFocus() {
-    const c = this.layout.cowork;
-    return { x: (c.x + c.w / 2) * TILE, y: (c.y + c.h / 2) * TILE };
+    const c = this.layout.centre;
+    return { x: c.x * TILE, y: c.y * TILE };
   }
 
   /** GUL-2584: one house picture's width in world px — what keeps a house readable on screen. */
@@ -388,9 +409,11 @@ export class Town {
 
   // everything worth scrolling to: the town plus its grass margin and a roof-height of sky
   get worldBounds() {
-    const b = this.bounds;
+    const b = this.layout.bounds;
     const m = this.margin * TILE;
-    return new Phaser.Geom.Rectangle(-m, -m, b.width + m * 2, b.height + m * 2);
+    return new Phaser.Geom.Rectangle(
+      b.x * TILE - m, b.y * TILE - m, b.w * TILE + m * 2, b.h * TILE + m * 2,
+    );
   }
 
   get night() {
@@ -814,7 +837,8 @@ export class Town {
     for (let ty = 0; ty < height; ty++) {
       for (let tx = 0; tx < width; tx++) {
         const name = groundTileAt(this.layout, tx, ty);
-        const src = scene.textures.get(placeholder(scene, townTileKey(name), name)).getSourceImage();
+        const art = name.startsWith('road_') ? dirtRoadTexture(scene, name) : townTileKey(name);
+        const src = scene.textures.get(placeholder(scene, art, name)).getSourceImage();
         c.drawImage(src, 0, 0, src.width, src.height, tx * TILE, ty * TILE, TILE, TILE);
       }
     }

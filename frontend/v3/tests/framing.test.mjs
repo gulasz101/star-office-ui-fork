@@ -15,7 +15,7 @@
 //                          centres on, the focus clamped so the visible rect stays inside
 //                          the world.
 //   ../src/town-view.js: NAMEPLATE_FONT_PX (>= 24), used by the resident nameplate
-//                        Town.prototype.overviewFocus -> { x, y } the cowork centre in px
+//                        Town.prototype.overviewFocus -> { x, y } the plaza centre in px
 //                        Town.prototype.houseWidth   -> one house picture's width in px
 //   ../src/camera.js   : frames the town overview with townFraming(...), overviewFocus and
 //                        houseWidth (the corridor rule is untouched)
@@ -44,22 +44,20 @@ const VIEWS = [
   { name: '390x780', width: 390, height: 780 },
 ];
 
-// The town's camera bounds and cowork centre, exactly as town-view.js computes them:
-// worldBounds is the town plus GRASS_MARGIN on every side, the focus is the cowork centre.
+// The town's camera bounds and centre, exactly as town-view.js computes them (GUL-2612 AC-8):
+// worldBounds is layout.bounds plus GRASS_MARGIN on every side, the focus is the plaza centre.
 function townWorld(n) {
   const layout = layoutTown(townAgentsFor(names(n)));
+  const b = layout.bounds;
   return {
     layout,
     world: {
-      x: -MARGIN,
-      y: -MARGIN,
-      w: layout.width * TILE + 2 * MARGIN,
-      h: layout.height * TILE + 2 * MARGIN,
+      x: b.x * TILE - MARGIN,
+      y: b.y * TILE - MARGIN,
+      w: b.w * TILE + 2 * MARGIN,
+      h: b.h * TILE + 2 * MARGIN,
     },
-    focus: {
-      x: (layout.cowork.x + layout.cowork.w / 2) * TILE,
-      y: (layout.cowork.y + layout.cowork.h / 2) * TILE,
-    },
+    focus: { x: layout.centre.x * TILE, y: layout.centre.y * TILE },
     houseW: HOUSE_W,
   };
 }
@@ -144,16 +142,17 @@ test('FRAME AC-1: townFraming picks the smallest clean zoom that covers the view
       `${where}: the visible y range ${(f.y - halfH).toFixed(1)}..${(f.y + halfH).toFixed(1)} stays inside the world ${r.y}..${r.bottom}`);
   }
 
-  // today's town (2944x2624 world px, 320 px house, 48 px character frame): the fixed answers
+  // today's town (3968x2496 world px, 320 px house, 48 px character frame, plaza centre): the
+  // fixed answers (GUL-2612: the bigger town drops the overview to the 0.5 floor)
   const town6 = townWorld(6);
   const answer = (view, extra = {}) =>
     townFraming({ view, world: town6.world, focus: town6.focus, houseW: HOUSE_W, ...extra });
 
   for (const [view, zoom, x, y] of [
-    [{ width: 1280, height: 800 }, 0.5, 1472, 1600],
-    [{ width: 1920, height: 1080 }, 1, 1792, 1600],
-    [{ width: 3840, height: 2160 }, 2, 1792, 1600],
-    [{ width: 390, height: 780 }, 0.5, 1824, 1600],
+    [{ width: 1280, height: 800 }, 0.5, 2944, 2080],
+    [{ width: 1920, height: 1080 }, 0.5, 2944, 2080],
+    [{ width: 3840, height: 2160 }, 1, 2944, 2080],
+    [{ width: 390, height: 780 }, 0.5, 2944, 2080],
   ]) {
     const f = answer(view);
     assert.equal(f.zoom, zoom, `town-6 @ ${view.width}x${view.height}: zoom ${zoom}, got ${f.zoom}`);
@@ -163,7 +162,7 @@ test('FRAME AC-1: townFraming picks the smallest clean zoom that covers the view
   for (const n of [1, 6, 20]) {
     const w = townWorld(n);
     const f = townFraming({ view: VIEWS[1], world: w.world, focus: w.focus, houseW: HOUSE_W });
-    assert.equal(f.zoom, 1, `town-${n} @ 1920x1080: zoom 1, got ${f.zoom}`);
+    assert.equal(f.zoom, 0.5, `town-${n} @ 1920x1080: zoom 0.5, got ${f.zoom}`);
   }
 
   // a world much smaller than the window zooms in to keep the house readable
@@ -216,7 +215,7 @@ const getter = (proto, name) => {
   return d.get;
 };
 
-test('FRAME AC-2: the Town exposes the cowork centre and house width in px and camera.js frames the town overview with townFraming', async () => {
+test('FRAME AC-2: the Town exposes the plaza centre and house width in px and camera.js frames the town overview with townFraming', async () => {
   const { Town } = await import('../src/town-view.js');
   assert.equal(typeof Town, 'function', 'town-view.js exports the Town class');
   const overviewFocus = getter(Town.prototype, 'overviewFocus');
@@ -226,12 +225,9 @@ test('FRAME AC-2: the Town exposes the cowork centre and house width in px and c
     const layout = layoutTown(townAgentsFor(names(n)));
     const fake = { layout };
     const focus = overviewFocus.call(fake);
-    const want = {
-      x: (layout.cowork.x + layout.cowork.w / 2) * TILE,
-      y: (layout.cowork.y + layout.cowork.h / 2) * TILE,
-    };
+    const want = { x: layout.centre.x * TILE, y: layout.centre.y * TILE };
     assert.ok(focus && Math.abs(focus.x - want.x) <= EPS && Math.abs(focus.y - want.y) <= EPS,
-      `${n} agents: overviewFocus is the cowork centre (${want.x},${want.y}), got ${focus && focus.x},${focus && focus.y}`);
+      `${n} agents: overviewFocus is the plaza centre (${want.x},${want.y}), got ${focus && focus.x},${focus && focus.y}`);
 
     const wantW = layout.plots.length ? layout.plots[0].house.w * TILE : (PLOT_W - 2) * TILE;
     assert.equal(houseWidth.call(fake), wantW,

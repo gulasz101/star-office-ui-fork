@@ -1,5 +1,6 @@
-// AC-4 of GUL-2336: which set-1 ground tile goes where. Roads autotile from their
-// neighbours, driveways are dirt, everything else outside the cowork is grass.
+// AC-4 of GUL-2336, extended by GUL-2612 AC-5: which set-1 ground tile goes where. Roads
+// autotile from their neighbours, the plaza is stone, the pond is water, driveways are dirt,
+// everything else outside the cowork is grass.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -44,6 +45,14 @@ test('AC-4: every town tile gets a published set-1 name that follows the rules',
           continue;
         }
         if (inRect(layout.cowork, x, y)) continue;
+        if (inRect(layout.plaza, x, y)) {
+          assert.ok(name.startsWith('plaza_'), `${at}: plaza stone outside the cowork, got ${name}`);
+          continue;
+        }
+        if (inRect(layout.pond, x, y)) {
+          assert.ok(name.startsWith('pond_'), `${at}: pond water, got ${name}`);
+          continue;
+        }
         const driveway = !grid.blocked[y][x] && !seats.has(`${x},${y}`);
         if (driveway) {
           assert.equal(name, 'dirt', `${at}: a driveway tile gets dirt, got ${name}`);

@@ -1,0 +1,4 @@
+- [x] Rings of 18/28/38 plots outside the ring road
+- [x] Plaza, cowork and fountain at the centre
+- [x] Ring road, gate road and doors
+- [x] Trees in clumps and a pond

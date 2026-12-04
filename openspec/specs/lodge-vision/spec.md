@@ -61,8 +61,8 @@ the camera, and a working agent seated at its own desk. At overview it MUST be t
 ### Requirement: One projection per town
 Every house, prop, tile and interior in one town SHALL share one projection. Isometric and
 top-down 3/4 are both allowed (owner, 2026-12-03); being able to see the interiors and the
-cowork matters more than the angle. The GUL-2572 plan picks top-down 3/4; switching to
-isometric MUST be an owner decision recorded as a change to this requirement.
+cowork matters more than the angle. The town is isometric (owner, 2026-12-04, GUL-2572);
+switching back to top-down 3/4 MUST be an owner decision recorded as a change to this requirement.
 
 #### Scenario: Adding art to the town
 - **WHEN** a work order adds a house, prop, tile or interior

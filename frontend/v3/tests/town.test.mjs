@@ -20,10 +20,10 @@ const rect = (r) => ({ x: r.x, y: r.y, w: r.w, h: r.h });
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const inside = (r, w, h) => r.x >= 0 && r.y >= 0 && r.x + r.w <= w && r.y + r.h <= h;
 
-test('AC-1: ringOf fills 8/16/24 per ring and adding agents never moves a plot', () => {
-  for (let i = 0; i < 8; i++) assert.equal(ringOf(i), 1, `ringOf(${i})`);
-  for (let i = 8; i < 24; i++) assert.equal(ringOf(i), 2, `ringOf(${i})`);
-  for (let i = 24; i < 48; i++) assert.equal(ringOf(i), 3, `ringOf(${i})`);
+test('AC-1: ringOf fills 18/28/38 per ring and adding agents never moves a plot', () => {
+  for (let i = 0; i < 18; i++) assert.equal(ringOf(i), 1, `ringOf(${i})`);
+  for (let i = 18; i < 46; i++) assert.equal(ringOf(i), 2, `ringOf(${i})`);
+  for (let i = 46; i < 84; i++) assert.equal(ringOf(i), 3, `ringOf(${i})`);
 
   const full = plotsOf(townFor(40));
   assert.equal(full.length, 40, '40 agents, 40 plots');
@@ -68,19 +68,20 @@ test('AC-2: plots, cowork, plaza and roads never overlap and stay inside the map
   }
 });
 
-test('AC-3: the town stays roughly square and grows with the ring count', () => {
+test('AC-3: the town keeps the concept ratio and grows with the ring count', () => {
   for (let n = 1; n <= 40; n++) {
     const t = townFor(n);
-    const ratio = t.width / t.height;
-    assert.ok(ratio >= 0.75 && ratio <= 1.34, `n=${n}: ${t.width}x${t.height}, ratio ${ratio.toFixed(3)}`);
+    // GUL-2612 AC-2: the concept is a landscape town, 1.4..1.8 as the bounds test pins it
+    const ratio = t.bounds.w / t.bounds.h;
+    assert.ok(ratio >= 1.4 && ratio <= 1.8, `n=${n}: ${t.bounds.w}x${t.bounds.h}, ratio ${ratio.toFixed(3)}`);
   }
 
   const area = (n) => {
     const t = townFor(n);
-    return t.width * t.height;
+    return t.bounds.w * t.bounds.h;
   };
-  assert.ok(area(8) < area(9), `8 agents (${area(8)}) must be smaller than 9 agents (${area(9)})`);
-  assert.ok(area(2) <= area(8), `2 agents (${area(2)}) must not be larger than 8 agents (${area(8)})`);
+  assert.ok(area(18) < area(19), `18 agents (${area(18)}) must be smaller than 19 agents (${area(19)})`);
+  assert.ok(area(2) <= area(18), `2 agents (${area(2)}) must not be larger than 18 agents (${area(18)})`);
 });
 
 test('AC-4: plots are balanced around the cowork', () => {
@@ -106,48 +107,30 @@ test('AC-4: plots are balanced around the cowork', () => {
   assert.ok(dxa * dxb < 0 || dya * dyb < 0, `n=2: plots at ${dxa},${dya} and ${dxb},${dyb} are not on opposite sides`);
 });
 
-test('AC-5: jitter is a small name-only offset and the town is not on a grid', () => {
-  // Same name at the same index, with the other agents renamed: the plot stays put.
+test('AC-5: a plot is decided by its index, never by a name', () => {
+  // GUL-2612 replaced the name-seeded jitter with slots decided by the plot index alone, so
+  // that consecutive plots point-mirror through the plaza. What this test protects is the
+  // property the jitter was there for: the same n draws the same town on any machine.
   const base = agents(24);
-  const renamed = base.map((a) => ({ ...a }));
-  renamed[7] = { name: 'someone-else', index: 7 };
-  renamed[19] = { name: 'another-one', index: 19 };
+  const renamed = base.map((a) => ({ ...a, name: `totally-different-${a.index}` }));
+  const pick = (p) => ({ x: p.x, y: p.y, ring: p.ring, side: p.side, w: p.w, h: p.h, house: p.house, door: p.door });
+
   const plain = plotsOf(layoutTown(base));
   const other = plotsOf(layoutTown(renamed));
-  for (const i of [3, 11, 23]) {
-    const pick = (p) => ({ x: p.x, y: p.y, ring: p.ring, w: p.w, h: p.h, house: p.house, door: p.door });
-    assert.deepEqual(pick(other[i]), pick(plain[i]), `plot ${i} moved when other agents were renamed`);
-  }
+  plain.forEach((p, i) => assert.deepEqual(pick(other[i]), pick(p), `plot ${i} moved when the agents were renamed`));
 
-  // Probe the un-jittered position of each index by sampling names: the jitter is
-  // -1..1 on each axis, so all sampled positions must sit in a 3-tile window.
-  const NAMES = 32;
-  let jittered = 0;
-  const reference = plotsOf(townFor(24));
-  for (let i = 0; i < 24; i++) {
-    const xs = [];
-    const ys = [];
-    for (let s = 0; s < NAMES; s++) {
-      const list = agents(24);
-      list[i] = { name: `probe-${i}-${s}`, index: i };
-      const p = plotsOf(layoutTown(list))[i];
-      xs.push(p.x);
-      ys.push(p.y);
-    }
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
-    assert.ok(maxX - minX <= 2, `index ${i}: jitter spans ${maxX - minX} tiles in x`);
-    assert.ok(maxY - minY <= 2, `index ${i}: jitter spans ${maxY - minY} tiles in y`);
+  // A plot only follows its agent's registered room, and a missing room is a cottage.
+  const rooms = base.map((a, i) => ({ ...a, room: i === 0 ? 'library' : i === 1 ? 'spaceship' : undefined }));
+  const kinds = plotsOf(layoutTown(rooms)).map((p) => p.kind);
+  assert.equal(kinds[0], 'library', 'plot 0 follows its room');
+  assert.equal(kinds[1], 'cottage', 'an unknown room is a cottage');
+  assert.equal(kinds[23], 'cottage', 'an agent with no room is a cottage');
 
-    const offX = reference[i].x - (minX + maxX) / 2;
-    const offY = reference[i].y - (minY + maxY) / 2;
-    assert.ok(Math.abs(offX) <= 1 + 1e-9, `index ${i}: x offset ${offX} is outside -1..1`);
-    assert.ok(Math.abs(offY) <= 1 + 1e-9, `index ${i}: y offset ${offY} is outside -1..1`);
-    if (offX !== 0 || offY !== 0) jittered++;
-  }
-  assert.ok(jittered >= 6, `only ${jittered}/24 plots of agent-0..agent-23 carry a jitter`);
+  // No two plots share a tile, and every plot is on its slot exactly.
+  const slots = layoutTown(base).slots;
+  const taken = slots.filter((s) => s.taken);
+  assert.equal(taken.length, 24, 'one taken slot per agent');
+  assert.equal(new Set(taken.map((s) => `${s.x},${s.y}`)).size, 24, 'slots do not collide');
 });
 
 test('AC-6: the cowork entrance reaches every door and desk seat on 4-way walkable tiles', () => {

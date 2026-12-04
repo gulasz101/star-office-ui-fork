@@ -7,12 +7,14 @@ fixture is built here at check time, the repo root comes from `git rev-parse
 The module contract these tests pin down (the green stage implements it):
 
   scripts/art/prompts.json
-      {"camera": str, "roof": str, "prop_add": str,
+      {"camera": str, "roof": str, "prop_add": str, "cowork_add": str,
        "houses": {kind: str},    # exactly the 11 HOUSE_KINDS of frontend/v3/src/town.js
-       "props":  {name: str}}    # exactly 7 names out of TOWN_PROP_NAMES
+       "props":  {name: str},    # exactly 7 names out of TOWN_PROP_NAMES
+       "cowork": {name: str},    # the cowork shell and its desk
+       "furniture": {name: str}, # every piece of the interior maps
+       "footprints": {name: [w, h, lift]}}
 
   scripts/art/generate.py
-      HOUSE_FOOTPRINT = (320, 256)          # (PLOT_W - 2) x (PLOT_H - 2) tiles x TILE
       load_prompts() -> dict                # reads prompts.json
       run(backend, kinds, out_root, batch, variants=1) -> list[dict]
           backend.name / backend.model / backend.generate(prompt, seed) -> jpeg bytes
@@ -24,12 +26,11 @@ The module contract these tests pin down (the green stage implements it):
            --out-root DIR --dry-run
 
   scripts/art/postprocess.py
+      TILE_W = 32, TILE_H = 16             # one tile is a 32x16 px isometric diamond
+      sprite_size([w, h, lift]) -> (width, height)   # (w + h) * 16 x (w + h) * 8 + lift
       fit(img, size) -> RGBA image of exactly size, scaled NEAREST
       postprocess(jpeg_bytes, size=HOUSE_FOOTPRINT) -> RGBA image
       check_sprite(img, size=HOUSE_FOOTPRINT) -> list[str]   ("size"/"border"/"colour")
-
-  scripts/art/perspective.py
-      perspective_faults(img) -> list[str]   ("bottom_edge"/"roof_skew")
 
   scripts/art/gemini_backend.py
       GeminiBackend(api_key, transport=None)
@@ -60,7 +61,8 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
-HOUSE_SIZE = (320, 256)
+HOUSE_SIZE = (320, 256)     # an arbitrary canvas for the post-process fixtures
+COTTAGE_SIZE = (288, 288)   # sprite_size([10, 8, 144]): the cottage in the isometric town
 
 
 # ---------------------------------------------------------------------------
@@ -140,32 +142,6 @@ def _house_jpeg(w: int = 640, h: int = 512) -> bytes:
     buf = BytesIO()
     img.save(buf, "JPEG", quality=95)
     return buf.getvalue()
-
-
-def _persp_fixture(shape: str) -> Image.Image:
-    """RGBA fixtures with a transparent background, as postprocess returns them.
-
-    front     - flat front wall flush to the bottom, symmetric gable roof: the style
-                the Lodge wants, so the guard must report nothing.
-    diamond   - a rotated square (isometric base): its bottom is a single vertex, so
-                the guard must flag the bottom edge.
-    workshop  - the same straight wall, but the roof is an angled box: its ridge runs
-                diagonally, so the guard must flag the roof skew and leave the bottom
-                edge alone.
-    """
-    img = Image.new("RGBA", HOUSE_SIZE, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    if shape == "front":
-        draw.rectangle([70, 150, 250, 245], fill=(138, 106, 69, 255))
-        draw.polygon([(60, 150), (130, 95), (190, 95), (260, 150)], fill=(91, 67, 41, 255))
-    elif shape == "diamond":
-        draw.polygon([(160, 60), (255, 160), (160, 250), (65, 160)], fill=(138, 106, 69, 255))
-    elif shape == "workshop":
-        draw.rectangle([70, 150, 250, 245], fill=(138, 106, 69, 255))
-        draw.polygon([(60, 150), (110, 95), (250, 120), (260, 150)], fill=(91, 67, 41, 255))
-    else:  # pragma: no cover - a typo in the test itself
-        raise AssertionError(f"unknown fixture {shape}")
-    return img
 
 
 # ---------------------------------------------------------------------------
@@ -304,27 +280,10 @@ def test_artgen_ac2_postprocess_and_check_sprite():
 
 
 # ---------------------------------------------------------------------------
-# AC-3: the perspective guard
-# ---------------------------------------------------------------------------
-
-def test_artgen_ac3_perspective_guard():
-    persp = _load("perspective")
-
-    front = [str(f).lower() for f in persp.perspective_faults(_persp_fixture("front"))]
-    assert front == [], f"the front-view fixture was flagged: {front}"
-
-    diamond = [str(f).lower() for f in persp.perspective_faults(_persp_fixture("diamond"))]
-    assert any("bottom_edge" in f for f in diamond), (
-        f"the diamond fixture was not flagged on its bottom edge: {diamond}"
-    )
-
-    workshop = [str(f).lower() for f in persp.perspective_faults(_persp_fixture("workshop"))]
-    assert any("roof_skew" in f for f in workshop), (
-        f"the workshop fixture (straight wall, angled-box roof) was not flagged on roof skew: {workshop}"
-    )
-    assert not any("bottom_edge" in f for f in workshop), (
-        f"the workshop fixture has a straight wall, its bottom edge should pass: {workshop}"
-    )
+# AC-3: the top-down camera guard is gone (GUL-2670: it flagged the isometric town)
+#
+# The guard's own test went with `scripts/art/perspective.py`; the run no longer records
+# `bottom_edge` / `roof_skew` faults (test_artgen_iso.py, AC-3, holds that line now).
 
 
 # ---------------------------------------------------------------------------
@@ -368,7 +327,7 @@ def test_artgen_ac4_fake_backend_run_and_overwrite_guard(tmp_path):
             assert not missing, f"{manifest.name} is missing {missing}"
             assert meta["kind"] == kind and meta["variant"] == n
             assert meta["backend"] == "fake" and meta["model"] == "fake-model-1"
-            assert list(meta["size"]) == list(HOUSE_SIZE), f"{manifest.name} size {meta['size']}"
+            assert list(meta["size"]) == list(COTTAGE_SIZE), f"{manifest.name} size {meta['size']}"
             assert Path(meta["raw"]).name == raw.name
             assert Path(meta["png"]).name == png.name
             assert meta["palette"], f"{manifest.name} does not name its palette"

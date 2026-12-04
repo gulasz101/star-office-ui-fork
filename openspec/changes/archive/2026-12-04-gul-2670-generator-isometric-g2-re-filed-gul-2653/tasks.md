@@ -1,0 +1,5 @@
+- [x] Isometric camera block, no game names
+- [x] Footprint and lift per subject; size from them
+- [x] cowork, cowork_desk and furniture subjects
+- [x] Remove the top-down camera guard
+- [x] Tests ISO AC-1 to AC-3

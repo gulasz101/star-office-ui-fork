@@ -2,8 +2,10 @@
 // faces where it's going, sits down on seats, plays the activity animation and shows a
 // speech bubble. Targets can change mid-walk: the new path starts from the next tile, so
 // it never teleports and never cuts through props.
-import { TILE, CHAR_H } from './config.js';
+import { CHAR_H } from './config.js';
 import { FACINGS, FRAME, SHEET_COLS } from './placeholders.js';
+// one projection for the town (GUL-2690): tile in, world px out, feet on the diamond
+import { ISO_H, footAnchor, project } from './iso.js';
 
 const STEP_MS = 230; // one tile
 const SEAT_DELTA = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
@@ -57,10 +59,11 @@ export class AgentCharacter {
     this.scene.events.on('update', this._sync, this);
   }
 
-  // world position of the feet when standing on a tile of this office
+  // world position of the feet when standing on a tile of this office: the tile centre,
+  // dropped to 2 px above the bottom corner of its iso diamond (GUL-2690)
   _feet(tx, ty) {
     const c = this.office.tileToWorld(tx, ty);
-    return { x: c.x, y: c.y + TILE / 2 - 2 };
+    return { x: c.x, y: c.y + ISO_H / 2 - 2 };
   }
 
   _play(anim) {
@@ -164,7 +167,9 @@ export class AgentCharacter {
   _hop(dir, standingUp, done) {
     const [dx, dy] = SEAT_DELTA[dir];
     const from = this._feet(this.tile.x, this.tile.y);
-    const to = standingUp ? from : { x: from.x + dx * TILE, y: from.y + dy * TILE - 4 };
+    // one tile in a direction is its iso step, not dx/dy times TILE (GUL-2690)
+    const step = project(dx, dy);
+    const to = standingUp ? from : { x: from.x + step.x, y: from.y + step.y - 4 };
     this.walking = true;
     this.facing = standingUp ? 'down' : this.facing;
     this.scene.tweens.add({
@@ -172,8 +177,8 @@ export class AgentCharacter {
       onComplete: () => {
         this.walking = false;
         this.seated = standingUp ? null : dir;
-        // bottom edge of the seat tile, which is what the seat prop sorts by
-        this.seatDepth = this.office.tileToWorld(this.tile.x + dx, this.tile.y + dy).y + TILE / 2;
+        // the seat prop sorts by the bottom corner of its own tile's diamond
+        this.seatDepth = footAnchor({ x: this.tile.x + dx, y: this.tile.y + dy, w: 1, h: 1 }).y;
         done();
       },
     });

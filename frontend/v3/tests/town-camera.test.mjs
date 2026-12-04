@@ -5,8 +5,8 @@
 // acceptance criteria name the behaviour, not the module. They live in the paths the work
 // order allows:
 //
-//   ../src/town-view.js : townFrame(layout)               -> { x, y, w, h } in px
-//                         townHit(layout, wx, wy)         -> null | { index, rect: { x, y, w, h } }
+//   ../src/town-view.js : townFrame(layout)               -> the iso box of the town, in px
+//                         townHit(layout, tx, ty)         -> null | { index, rect } in tiles
 //   ../src/gestures.js  : townOverview({ view, frame })   -> { zoom, x, y }; x/y the world-px
 //                                                           centre the camera centres on
 //   ../src/ambience.js  : WEATHER_TEXTURES               -> { <season>: [ textureKey, ... ] }
@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs';
 import { TILE } from '../src/config.js';
 import { SEASONS } from '../src/seasons.js';
 import { layoutTown, PLOT_W, PLOT_H } from '../src/town.js';
+import { isoBox } from '../src/iso.js';
 
 const EPS = 1e-6;
 const VIEW = { width: 1600, height: 1000 };
@@ -38,7 +39,10 @@ const asRect = (r) => {
   const h = r.h ?? r.height;
   return { x, y, w, h, right: r.right ?? x + w, bottom: r.bottom ?? y + h, cx: x + w / 2, cy: y + h / 2 };
 };
-const tilesToPx = (r) => asRect({ x: r.x * TILE, y: r.y * TILE, w: r.w * TILE, h: r.h * TILE });
+// GUL-2690: a tile rectangle is drawn as its iso box, not as w*TILE by h*TILE
+const tilesToPx = (r) => asRect(isoBox({ x: r.x, y: r.y, w: r.w ?? r.width, h: r.h ?? r.height }));
+// and a hit rect is answered in tiles, so it is compared against the layout in tiles
+const tilesToTiles = (r) => asRect({ x: r.x, y: r.y, w: r.w ?? r.width, h: r.h ?? r.height });
 const frameArg = (frame) => {
   const f = asRect(frame);
   return {
@@ -86,10 +90,21 @@ test('AC-1: townFrame covers every plot, the cowork and every road, with at most
         `${where}: townFrame (${frame.x},${frame.y},${frame.w}x${frame.h}) holds (${piece.x},${piece.y},${piece.w}x${piece.h})`);
     }
 
-    const union = pieces.reduce((a, r) => ({
+    // GUL-2690: the frame is the iso box of the town's tile rectangle, so its slack is the
+    // projection of that one rectangle, not the ragged union of the pieces' diamonds
+    const tiles = [
+      ...layout.plots.map((p) => ({ x: p.x, y: p.y, w: p.w ?? PLOT_W, h: p.h ?? PLOT_H })),
+      { x: layout.cowork.x, y: layout.cowork.y, w: layout.cowork.w ?? layout.cowork.width, h: layout.cowork.h ?? layout.cowork.height },
+      ...layout.roads.map((r) => ({ x: r.x, y: r.y, w: r.w ?? r.width, h: r.h ?? r.height })),
+    ];
+    const unionTiles = tiles.reduce((a, r) => ({
       x: Math.min(a.x, r.x), y: Math.min(a.y, r.y),
-      right: Math.max(a.right, r.right), bottom: Math.max(a.bottom, r.bottom),
+      right: Math.max(a.right, r.x + r.w), bottom: Math.max(a.bottom, r.y + r.h),
     }), { x: Infinity, y: Infinity, right: -Infinity, bottom: -Infinity });
+    const union = asRect(isoBox({
+      x: unionTiles.x, y: unionTiles.y,
+      w: unionTiles.right - unionTiles.x, h: unionTiles.bottom - unionTiles.y,
+    }));
 
     assert.ok(frame.x >= union.x - TILE - EPS, `${where}: at most 1 tile of slack on the left (${union.x - frame.x}px)`);
     assert.ok(frame.y >= union.y - TILE - EPS, `${where}: at most 1 tile of slack on the top (${union.y - frame.y}px)`);
@@ -155,27 +170,28 @@ test('AC-3: townHit maps plot and seat centres to their resident, road tiles to 
     const plot = layout.plots[i];
     const rect = tilesToPx({ x: plot.x, y: plot.y, w: PLOT_W, h: PLOT_H });
 
-    const hit = townHit(layout, rect.cx, rect.cy);
+    // GUL-2690: a click is a fractional tile; townHit answers with a rect in tiles
+    const hit = townHit(layout, plot.x + PLOT_W / 2, plot.y + PLOT_H / 2);
     assert.ok(hit, `plot ${i}: townHit at its centre returned a hit, got ${JSON.stringify(hit)}`);
     assert.equal(hit.index, i, `plot ${i}: the hit names the plot it is inside (got ${hit.index})`);
     const hitRect = asRect(hit.rect);
-    assert.ok(hitRect.w <= PLOT_W * TILE + EPS && hitRect.h <= PLOT_H * TILE + EPS,
-      `plot ${i}: the focus rect is at most ${PLOT_W}x${PLOT_H} tiles, got ${hitRect.w}x${hitRect.h}px`);
-    assert.ok(inside(hitRect, rect) && hitRect.x <= rect.x + EPS && hitRect.y <= rect.y + EPS,
-      `plot ${i}: the focus rect is the plot in px, got (${hitRect.x},${hitRect.y},${hitRect.w}x${hitRect.h}) for (${rect.x},${rect.y},${rect.w}x${rect.h})`);
-    assert.ok(Math.abs(hitRect.cx - rect.cx) <= TILE + EPS && Math.abs(hitRect.cy - rect.cy) <= TILE + EPS,
-      `plot ${i}: the focus rect sits on plot ${i}, not ${(hitRect.cx - rect.cx).toFixed(1)},${(hitRect.cy - rect.cy).toFixed(1)}px away`);
+    assert.ok(hitRect.w <= PLOT_W + EPS && hitRect.h <= PLOT_H + EPS,
+      `plot ${i}: the focus rect is at most ${PLOT_W}x${PLOT_H} tiles, got ${hitRect.w}x${hitRect.h} tiles`);
+    assert.ok(inside(hitRect, tilesToTiles(plot)) && hitRect.x <= plot.x + EPS && hitRect.y <= plot.y + EPS,
+      `plot ${i}: the focus rect is the plot in tiles, got (${hitRect.x},${hitRect.y},${hitRect.w}x${hitRect.h}) for (${plot.x},${plot.y},${PLOT_W}x${PLOT_H})`);
+    assert.ok(Math.abs(hitRect.cx - (plot.x + PLOT_W / 2)) <= 1 + EPS && Math.abs(hitRect.cy - (plot.y + PLOT_H / 2)) <= 1 + EPS,
+      `plot ${i}: the focus rect sits on plot ${i}, off by ${(hitRect.cx - plot.x).toFixed(1)},${(hitRect.cy - plot.y).toFixed(1)} tiles`);
 
     const desk = layout.desks[i];
     const seat = { tx: desk.seat.tx, ty: desk.seat.ty };
-    const seatHit = townHit(layout, (seat.tx + 0.5) * TILE, (seat.ty + 0.5) * TILE);
+    const seatHit = townHit(layout, seat.tx + 0.5, seat.ty + 0.5);
     assert.ok(seatHit, `desk ${i}: townHit at its seat returned a hit, got ${JSON.stringify(seatHit)}`);
     assert.equal(seatHit.index, i, `desk ${i}: the seat belongs to resident ${i} (got ${seatHit.index})`);
     const seatRect = asRect(seatHit.rect);
-    assert.ok(seatRect.w <= 3 * TILE + EPS && seatRect.h <= 3 * TILE + EPS,
-      `desk ${i}: the focus rect is at most 3x3 tiles, got ${seatRect.w}x${seatRect.h}px`);
-    const deskTile = { x: desk.tx * TILE, y: desk.ty * TILE, w: TILE, h: TILE };
-    const seatTile = { x: seat.tx * TILE, y: seat.ty * TILE, w: TILE, h: TILE };
+    assert.ok(seatRect.w <= 3 + EPS && seatRect.h <= 3 + EPS,
+      `desk ${i}: the focus rect is at most 3x3 tiles, got ${seatRect.w}x${seatRect.h} tiles`);
+    const deskTile = { x: desk.tx, y: desk.ty, w: 1, h: 1 };
+    const seatTile = { x: seat.tx, y: seat.ty, w: 1, h: 1 };
     assert.ok(inside(seatRect, deskTile), `desk ${i}: the focus rect covers the desk tile`);
     assert.ok(inside(seatRect, seatTile), `desk ${i}: the focus rect covers the seat tile`);
   }
@@ -198,7 +214,7 @@ test('AC-3: townHit maps plot and seat centres to their resident, road tiles to 
     if (road) break;
   }
   assert.ok(road, 'the layout has a road tile between plots to click on');
-  assert.equal(townHit(layout, (road.tx + 0.5) * TILE, (road.ty + 0.5) * TILE), null,
+  assert.equal(townHit(layout, road.tx + 0.5, road.ty + 0.5), null,
     `the road tile at ${road.tx},${road.ty} is not a target`);
 
   // a plot is small enough that focusing it zooms in well past the overview

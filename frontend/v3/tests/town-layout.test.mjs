@@ -438,7 +438,7 @@ test('TOWN AC-8: bounds, worldBounds and overviewFocus follow layout.bounds, and
   }
   globalThis.Phaser = { Geom: { Rectangle } };
   try {
-    const { Town, GRASS_MARGIN } = await import('../src/town-view.js');
+    const { Town, GRASS_MARGIN, SKY } = await import('../src/town-view.js');
     const { townFraming } = await import('../src/gestures.js');
 
     const layout = layoutTown(agents(6));
@@ -449,27 +449,37 @@ test('TOWN AC-8: bounds, worldBounds and overviewFocus follow layout.bounds, and
       return desc.get.call(town);
     };
 
+    // GUL-2690: the town's rects in world px are their iso boxes, not tiles * TILE
+    const { isoBox, tileCentre } = await import('../src/iso.js');
+    const b = layout.bounds;
+    const isoB = isoBox({ x: b.x, y: b.y, w: b.w, h: b.h });
+    const spaced = isoBox({
+      x: b.x - GRASS_MARGIN, y: b.y - GRASS_MARGIN,
+      w: b.w + GRASS_MARGIN * 2, h: b.h + GRASS_MARGIN * 2,
+    });
     const bounds = getter('bounds');
     assert.deepEqual(
-      [bounds.x, bounds.y, bounds.width, bounds.height], [1152, 1024, 3584, 2112],
-      'Town.bounds is layout.bounds in px',
+      [bounds.x, bounds.y, bounds.width, bounds.height], [isoB.x, isoB.y, isoB.w, isoB.h],
+      'Town.bounds is the iso box of layout.bounds',
     );
     const world = getter('worldBounds');
     assert.deepEqual(
-      [world.x, world.y, world.width, world.height], [960, 832, 3968, 2496],
-      'worldBounds is layout.bounds plus GRASS_MARGIN on every side',
+      [world.x, world.y, world.width, world.height],
+      [spaced.x, spaced.y - SKY, spaced.w, spaced.h + SKY],
+      'worldBounds is the iso box of layout.bounds plus GRASS_MARGIN, with SKY px above it',
     );
     const focus = getter('overviewFocus');
-    assert.deepEqual(focus, { x: 2944, y: 2080 }, 'overviewFocus is the plaza centre');
+    assert.deepEqual(focus, tileCentre(layout.centre.x, layout.centre.y), 'overviewFocus is the plaza centre through the projection');
     const houseW = getter('houseWidth');
+    assert.equal(houseW, 288, 'houseWidth is the 288px iso picture of the 10x8 house');
 
     const framing = (w, h) => townFraming({ view: { width: w, height: h }, world, focus, houseW });
-    assert.equal(framing(1920, 1080).zoom, 0.5, 'zoom at 1920x1080');
+    assert.equal(framing(1920, 1080).zoom, 1, 'zoom at 1920x1080');
     assert.equal(framing(1280, 800).zoom, 0.5, 'zoom at 1280x800');
-    assert.equal(framing(3840, 2160).zoom, 1, 'zoom at 3840x2160');
+    assert.equal(framing(3840, 2160).zoom, 2, 'zoom at 3840x2160');
     const laptop = framing(1280, 800);
     assert.ok(
-      Math.abs(laptop.x - 2944) <= 0.5 && Math.abs(laptop.y - 2080) <= 0.5,
+      Math.abs(laptop.x - focus.x) <= 0.5 && Math.abs(laptop.y - focus.y) <= 0.5,
       `the laptop overview is centred on the plaza, not ${laptop.x},${laptop.y}`,
     );
   } finally {

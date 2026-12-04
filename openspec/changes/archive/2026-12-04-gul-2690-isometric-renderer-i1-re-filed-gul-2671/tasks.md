@@ -1,0 +1,6 @@
+- [x] iso.js: project, unproject, tile centre
+- [x] Ground and room floors as diamonds
+- [x] Houses as isometric blocks on their footprint
+- [x] Props, fences, desks, characters and bots through the projection
+- [x] Frame, bounds, focus and click through the projection
+- [x] Tests ISO AC-1 to AC-4, browser checks updated

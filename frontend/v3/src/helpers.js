@@ -2,7 +2,8 @@
 //   kind "shell" -> a little hover bot by the rack, labelled with the safe command label
 //   kind "agent" -> a mini-me (the agent's own sheet, smaller) reading by the bookshelf
 // They come in through the door, work, pop a check (or a cross) when done and leave.
-import { TILE } from './config.js';
+// one projection for the town (GUL-2690): tile in, world px out
+import { ISO_H, tileCentre } from './iso.js';
 
 const MAX_SHOWN = 6;
 const STEP_MS = 260;
@@ -99,8 +100,11 @@ export class Helpers {
     return { tx: e.tx, ty: e.ty };
   }
 
+  // ox/oy are tile offsets (0 in the town); the sprite stands 3 px above its tile's bottom
+  // corner, which in the iso projection is the centre plus half a diamond (GUL-2690)
   _px(tx, ty) {
-    return { x: this.office.ox + tx * TILE + TILE / 2, y: this.office.oy + ty * TILE + TILE - 3 };
+    const c = tileCentre(this.office.ox + tx, this.office.oy + ty);
+    return { x: c.x, y: c.y + ISO_H / 2 - 3 };
   }
 
   // ---- the two kinds ----------------------------------------------------------------

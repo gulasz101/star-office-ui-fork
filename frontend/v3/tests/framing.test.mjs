@@ -24,17 +24,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TILE, CHAR_H } from '../src/config.js';
-import { layoutTown, PLOT_W } from '../src/town.js';
-import { GRASS_MARGIN } from '../src/town-view.js';
+import { CHAR_H } from '../src/config.js';
+import { layoutTown, PLOT_W, PLOT_H } from '../src/town.js';
+import { GRASS_MARGIN, SKY } from '../src/town-view.js';
+import { isoBox, tileCentre } from '../src/iso.js';
 import { townAgentsFor } from '../src/rooms.js';
 
 const EPS = 1e-6;
-const HOUSE_W = 320; // plot.house.w (10 tiles) * TILE today
+const HOUSE_W = 288; // the iso width of the 10x8 plot house: (10 + 8) * 16 (GUL-2690)
 const MIN_HOUSE_PX = 96;
 const MIN_CHAR_PX = 24;
 const MIN_LABEL_PX = 12;
-const MARGIN = GRASS_MARGIN * TILE;
 const names = (n) => Array.from({ length: n }, (_, i) => `agent-${i}`);
 
 const VIEWS = [
@@ -44,20 +44,22 @@ const VIEWS = [
   { name: '390x780', width: 390, height: 780 },
 ];
 
-// The town's camera bounds and centre, exactly as town-view.js computes them (GUL-2612 AC-8):
-// worldBounds is layout.bounds plus GRASS_MARGIN on every side, the focus is the plaza centre.
+// The town's camera bounds and centre, exactly as town-view.js computes them (GUL-2690):
+// worldBounds is the iso box of layout.bounds grown by GRASS_MARGIN on every side plus SKY px
+// of roof room above it, and the focus is the plaza centre through the projection.
 function townWorld(n) {
   const layout = layoutTown(townAgentsFor(names(n)));
   const b = layout.bounds;
+  const box = isoBox({
+    x: b.x - GRASS_MARGIN,
+    y: b.y - GRASS_MARGIN,
+    w: b.w + GRASS_MARGIN * 2,
+    h: b.h + GRASS_MARGIN * 2,
+  });
   return {
     layout,
-    world: {
-      x: b.x * TILE - MARGIN,
-      y: b.y * TILE - MARGIN,
-      w: b.w * TILE + 2 * MARGIN,
-      h: b.h * TILE + 2 * MARGIN,
-    },
-    focus: { x: layout.centre.x * TILE, y: layout.centre.y * TILE },
+    world: { x: box.x, y: box.y - SKY, w: box.w, h: box.h + SKY },
+    focus: tileCentre(layout.centre.x, layout.centre.y),
     houseW: HOUSE_W,
   };
 }
@@ -142,27 +144,28 @@ test('FRAME AC-1: townFraming picks the smallest clean zoom that covers the view
       `${where}: the visible y range ${(f.y - halfH).toFixed(1)}..${(f.y + halfH).toFixed(1)} stays inside the world ${r.y}..${r.bottom}`);
   }
 
-  // today's town (3968x2496 world px, 320 px house, 48 px character frame, plaza centre): the
-  // fixed answers (GUL-2612: the bigger town drops the overview to the 0.5 floor)
+  // today's town (3232x1760 world px, 288 px house, 48 px character frame, plaza centre at
+  // 432,1264): the fixed answers, isometric (GUL-2690; ISO AC-3 in iso.test.mjs)
   const town6 = townWorld(6);
   const answer = (view, extra = {}) =>
     townFraming({ view, world: town6.world, focus: town6.focus, houseW: HOUSE_W, ...extra });
 
   for (const [view, zoom, x, y] of [
-    [{ width: 1280, height: 800 }, 0.5, 2944, 2080],
-    [{ width: 1920, height: 1080 }, 0.5, 2944, 2080],
-    [{ width: 3840, height: 2160 }, 1, 2944, 2080],
-    [{ width: 390, height: 780 }, 0.5, 2944, 2080],
+    [{ width: 1280, height: 800 }, 0.5, 432, 1264],
+    [{ width: 1920, height: 1080 }, 1, 432, 1264],
+    [{ width: 3840, height: 2160 }, 2, 432, 1264],
+    [{ width: 390, height: 780 }, 0.5, 432, 1264],
   ]) {
     const f = answer(view);
     assert.equal(f.zoom, zoom, `town-6 @ ${view.width}x${view.height}: zoom ${zoom}, got ${f.zoom}`);
     assert.ok(Math.abs(f.x - x) <= EPS && Math.abs(f.y - y) <= EPS,
       `town-6 @ ${view.width}x${view.height}: centre ${x},${y}, got ${f.x},${f.y}`);
   }
-  for (const n of [1, 6, 20]) {
+  // isometric (GUL-2690): one to six agents fit 1920x1080 at zoom 1; twenty do not
+  for (const [n, zoom] of [[1, 1], [6, 1], [20, 0.5]]) {
     const w = townWorld(n);
     const f = townFraming({ view: VIEWS[1], world: w.world, focus: w.focus, houseW: HOUSE_W });
-    assert.equal(f.zoom, 0.5, `town-${n} @ 1920x1080: zoom 0.5, got ${f.zoom}`);
+    assert.equal(f.zoom, zoom, `town-${n} @ 1920x1080: zoom ${zoom}, got ${f.zoom}`);
   }
 
   // a world much smaller than the window zooms in to keep the house readable
@@ -225,11 +228,12 @@ test('FRAME AC-2: the Town exposes the plaza centre and house width in px and ca
     const layout = layoutTown(townAgentsFor(names(n)));
     const fake = { layout };
     const focus = overviewFocus.call(fake);
-    const want = { x: layout.centre.x * TILE, y: layout.centre.y * TILE };
+    const want = tileCentre(layout.centre.x, layout.centre.y);
     assert.ok(focus && Math.abs(focus.x - want.x) <= EPS && Math.abs(focus.y - want.y) <= EPS,
       `${n} agents: overviewFocus is the plaza centre (${want.x},${want.y}), got ${focus && focus.x},${focus && focus.y}`);
 
-    const wantW = layout.plots.length ? layout.plots[0].house.w * TILE : (PLOT_W - 2) * TILE;
+    const house = layout.plots.length ? layout.plots[0].house : { w: PLOT_W - 2, h: PLOT_H - 2 };
+    const wantW = (house.w + house.h) * 16; // GUL-2690: the iso width, (w + h) * 16
     assert.equal(houseWidth.call(fake), wantW,
       `${n} agents: houseWidth is ${wantW}px, got ${houseWidth.call(fake)}`);
   }

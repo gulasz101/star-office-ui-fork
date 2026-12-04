@@ -6,6 +6,7 @@
 // Nothing here touches Phaser at module scope: the Node tests import this file with no
 // `Phaser` global, so every sprite, texture and rectangle is made inside a method.
 import { TILE, COLORS } from './config.js';
+import { ISO_W, ISO_H, project, unproject, tileCentre, isoBox, footAnchor, houseAnchor } from './iso.js';
 import { layoutTown, buildTownGrid, townPath, PLOT_W, PLOT_H } from './town.js';
 import { townAgentsFor } from './rooms.js';
 import { townZones, isNight, houseLook } from './town-life.js';
@@ -32,8 +33,8 @@ const widthOf = (r) => r.w ?? r.width;
 const heightOf = (r) => r.h ?? r.height;
 
 /**
- * The town in world px: the tightest rectangle holding every plot, the cowork and every road
- * (GUL-2405). No margin of its own — the camera adds GRASS_MARGIN around it.
+ * The town in world px: the iso box of the tightest rectangle holding every plot, the cowork
+ * and every road (GUL-2405, GUL-2690). No margin of its own — the camera adds GRASS_MARGIN.
  */
 export function townFrame(layout) {
   const pieces = [
@@ -51,34 +52,49 @@ export function townFrame(layout) {
     right = Math.max(right, r.x + widthOf(r));
     bottom = Math.max(bottom, r.y + heightOf(r));
   }
-  return { x: x * TILE, y: y * TILE, w: (right - x) * TILE, h: (bottom - y) * TILE };
+  return isoBox({ x, y, w: right - x, h: bottom - y });
 }
 
-const covers = (r, wx, wy) =>
-  wx >= r.x && wx < r.x + widthOf(r) && wy >= r.y && wy < r.y + heightOf(r);
+// sky above the houses: the world reaches this far past the town's iso box so a roof is never
+// cut off at the top of the screen (GUL-2690)
+export const SKY = 144;
+
+/** Everything the camera may scroll over: the town's iso box plus the grass margin and sky. */
+export function townWorld(layout) {
+  const b = layout.bounds;
+  const box = isoBox({
+    x: b.x - GRASS_MARGIN,
+    y: b.y - GRASS_MARGIN,
+    w: b.w + GRASS_MARGIN * 2,
+    h: b.h + GRASS_MARGIN * 2,
+  });
+  return { x: box.x, y: box.y - SKY, w: box.w, h: box.h + SKY };
+}
+
+const covers = (r, tx, ty) =>
+  tx >= r.x && tx < r.x + widthOf(r) && ty >= r.y && ty < r.y + heightOf(r);
 
 /**
- * What a click at a world point opens (GUL-2405): a resident's desk (its desk and seat tiles,
- * no more than 3x3) when the point is in the cowork, otherwise the plot the point is inside,
- * otherwise nothing — a road tile is not a target.
+ * What a click on fractional tile (tx, ty) opens (GUL-2405, GUL-2690): a resident's desk (its
+ * desk and seat tiles, no more than 3x3) when the tile is in the cowork, otherwise the plot
+ * the tile is inside, otherwise nothing — a road tile is not a target. `rect` is in tiles:
+ * `Town.officeAt` calls this with `unproject` of the pointer's world px.
  */
-export function townHit(layout, wx, wy) {
+export function townHit(layout, tx, ty) {
   for (const desk of layout.desks ?? []) {
     const x0 = Math.min(desk.tx, desk.seat.tx);
     const y0 = Math.min(desk.ty, desk.seat.ty);
-    const x1 = Math.max(desk.tx, desk.seat.tx) + 1;
-    const y1 = Math.max(desk.ty, desk.seat.ty) + 1;
-    const rect = { x: x0 * TILE, y: y0 * TILE, w: (x1 - x0) * TILE, h: (y1 - y0) * TILE };
-    if (covers(rect, wx, wy)) return { index: desk.index, rect };
+    const rect = {
+      x: x0,
+      y: y0,
+      w: Math.max(desk.tx, desk.seat.tx) + 1 - x0,
+      h: Math.max(desk.ty, desk.seat.ty) + 1 - y0,
+    };
+    if (covers(rect, tx, ty)) return { index: desk.index, rect };
   }
   for (const plot of layout.plots) {
-    const rect = {
-      x: plot.x * TILE,
-      y: plot.y * TILE,
-      w: (plot.w ?? PLOT_W) * TILE,
-      h: (plot.h ?? PLOT_H) * TILE,
-    };
-    if (covers(rect, wx, wy)) return { index: plot.index, rect };
+    const rect = { x: plot.x, y: plot.y, w: plot.w ?? PLOT_W, h: plot.h ?? PLOT_H };
+    if (covers(rect, tx, ty)) return { index: plot.index, rect };
   }
   return null;
 }
@@ -161,20 +177,32 @@ function homeTile(plot, tile) {
 }
 
 /**
+ * Draw one 32 x 32 square tile image as its iso diamond with its top corner at canvas (bx, by)
+ * (GUL-2690). Square px (X, Y) -> cannonical iso (X / 2 - Y / 2, X / 4 + Y / 4), so the art keeps
+ * its pixels and only the projection changes.
+ */
+function blitDiamond(ctx, src, bx, by) {
+  ctx.setTransform(0.5, 0.25, -0.5, 0.25, bx, by);
+  ctx.drawImage(src, 0, 0, src.width, src.height, 0, 0, src.width, src.height);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+/**
  * The floor and back wall of one interior, drawn once into a canvas texture under
  * `town-room-<kind>-<variant>`. Each interior map's tileset is an image collection, which
- * Phaser cannot lay down as a tile layer, so the tiles are blitted here instead.
+ * Phaser cannot lay down as a tile layer, so the tiles are blitted here instead — as 32 x 16
+ * diamonds, with the rugs and other floor props baked in so they lie flat (GUL-2690).
  */
 function roomTexture(scene, kind, variant, map) {
   const key = `town-room-${kind}-${variant}`;
   if (scene.textures.exists(key)) return key;
-  const w = map.width * TILE;
-  const h = map.height * TILE;
-  const tex = scene.textures.createCanvas(key, w, h);
+  const box = isoBox({ x: 0, y: 0, w: map.width, h: map.height });
+  const tex = scene.textures.createCanvas(key, box.w, box.h);
   const c = tex.context;
   c.imageSmoothingEnabled = false;
   c.fillStyle = '#1b1f2b';
-  c.fillRect(0, 0, w, h);
+  c.fillRect(0, 0, box.w, box.h);
+  const at = (tx, ty) => ({ x: (tx - ty) * 16 - box.x, y: (tx + ty) * 8 - box.y });
   for (const name of ['floor', 'walls']) {
     const layer = layerNamed(map, name);
     if (!layer || !Array.isArray(layer.data)) continue;
@@ -183,10 +211,20 @@ function roomTexture(scene, kind, variant, map) {
       const tx = i % map.width;
       const ty = Math.floor(i / map.width);
       if (art && scene.textures.exists(art)) {
-        const src = scene.textures.get(art).getSourceImage();
-        c.drawImage(src, 0, 0, src.width, src.height, tx * TILE, ty * TILE, TILE, TILE);
+        const p = at(tx, ty);
+        blitDiamond(c, scene.textures.get(art).getSourceImage(), p.x, p.y);
       }
     }
+  }
+  for (const prop of objectsOf(map, 'furniture')) {
+    if (!isFloorProp(prop.name)) continue;
+    const art = `interior-prop-${prop.name}`;
+    if (!scene.textures.exists(art)) continue;
+    const tx = Number(prop.tx);
+    const ty = Number(prop.ty);
+    if (!Number.isInteger(tx) || !Number.isInteger(ty)) continue;
+    const p = at(tx, ty);
+    blitDiamond(c, scene.textures.get(art).getSourceImage(), p.x, p.y);
   }
   tex.refresh();
   return key;
@@ -265,70 +303,121 @@ function furnitureTexture(scene, kind) {
   return key;
 }
 
-/** A house of `kind`, drawn once: gable roof, walls, door and dark windows. */
+/**
+ * A house of `kind`, drawn once per kind (GUL-2690): a plain isometric block standing on its
+ * 10 x 8 footprint, 288 px wide — the size the art generator makes (G2), so W1 can replace it.
+ * The footprint diamond sits at the bottom of the canvas, its bottom corner 160 px from the
+ * left edge; two front walls 96 px high and a flat roof rise from it.
+ */
+const HOUSE_ART = 288; // (10 + 8) * 16, the projected width of the footprint
+const HOUSE_WALL_PX = 96;
+
 function houseTexture(scene, kind) {
   const key = `town-house-${kind}`;
   if (scene.textures.exists(key)) return key;
-  const w = (PLOT_W - 2) * TILE;
-  const h = (PLOT_H - 2) * TILE;
+  const w = HOUSE_ART;
+  const h = HOUSE_ART;
   const [wall, roof, trim] = HOUSE_STYLE[kind] || HOUSE_STYLE.cottage;
   const tex = scene.textures.createCanvas(key, w, h);
   const c = tex.context;
   c.imageSmoothingEnabled = false;
-  const eaveY = Math.round(h * 0.46);
-  const ridgeY = Math.round(h * 0.12);
-  const inset = Math.round(TILE * 0.6);
-  const baseY = h - Math.round(TILE * 0.4);
+  // the footprint diamond: top (128, 144), right (288, 216), bottom (160, 288), left (0, 216)
+  const top = { x: w / 2 - 16, y: h / 2 };
+  const right = { x: w, y: h / 2 + w / 4 };
+  const bottom = { x: w / 2 + 16, y: h };
+  const left = { x: 0, y: h / 2 + w / 4 };
+  const up = (p) => ({ x: p.x, y: p.y - HOUSE_WALL_PX });
 
-  // the shadow the house throws on its lot, then the walls
-  c.fillStyle = 'rgba(10, 14, 28, 0.35)';
-  c.fillRect(inset + 6, baseY, w - inset * 2 + 4, 8);
+  // the shadow the block throws on its lot
+  c.fillStyle = 'rgba(10, 14, 28, 0.28)';
+  c.beginPath();
+  c.moveTo(top.x + 8, top.y + 4);
+  c.lineTo(right.x, right.y + 4);
+  c.lineTo(bottom.x, bottom.y + 4);
+  c.lineTo(left.x, left.y + 4);
+  c.closePath();
+  c.fill();
+
+  // the two front walls: the left one lit, the right one 25% darker
   c.fillStyle = wall;
-  c.fillRect(inset, eaveY, w - inset * 2, baseY - eaveY);
-  c.fillStyle = 'rgba(0, 0, 0, 0.18)';
-  c.fillRect(inset, baseY - Math.round(TILE * 0.35), w - inset * 2, Math.round(TILE * 0.35));
+  c.beginPath();
+  c.moveTo(left.x, left.y);
+  c.lineTo(bottom.x, bottom.y);
+  c.lineTo(bottom.x, bottom.y - HOUSE_WALL_PX);
+  c.lineTo(left.x, left.y - HOUSE_WALL_PX);
+  c.closePath();
+  c.fill();
+  c.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  c.beginPath();
+  c.moveTo(bottom.x, bottom.y);
+  c.lineTo(right.x, right.y);
+  c.lineTo(right.x, right.y - HOUSE_WALL_PX);
+  c.lineTo(bottom.x, bottom.y - HOUSE_WALL_PX);
+  c.closePath();
+  c.fill();
 
-  // the gable roof, with its ridge line and the trim under the eaves
+  // the flat roof: the footprint diamond lifted one wall height, with a trim under the eave
   c.fillStyle = roof;
   c.beginPath();
-  c.moveTo(inset - 4, eaveY);
-  c.lineTo(w >> 1, ridgeY);
-  c.lineTo(w - inset + 4, eaveY);
+  c.moveTo(up(left).x, up(left).y);
+  c.lineTo(up(bottom).x, up(bottom).y);
+  c.lineTo(up(right).x, up(right).y);
+  c.lineTo(up(top).x, up(top).y);
+  c.closePath();
+  c.fill();
+  c.fillStyle = trim;
+  c.beginPath();
+  c.moveTo(up(left).x, up(left).y);
+  c.lineTo(up(bottom).x, up(bottom).y);
+  c.lineTo(up(right).x, up(right).y);
   c.closePath();
   c.fill();
   c.fillStyle = 'rgba(255, 255, 255, 0.14)';
-  c.fillRect(w >> 1, ridgeY + 4, Math.round(TILE * 0.5), eaveY - ridgeY - 8);
-  c.fillStyle = trim;
-  c.fillRect(inset - 4, eaveY, w - (inset - 4) * 2, 4);
+  c.beginPath();
+  c.moveTo(up(top).x, up(top).y);
+  c.lineTo(up(bottom).x, up(bottom).y);
+  c.lineTo(up(bottom).x, up(bottom).y + 6);
+  c.lineTo(up(top).x, up(top).y + 6);
+  c.closePath();
+  c.fill();
 
-  // a chimney on the kinds that have a workshop or a fire inside
-  if (['manor', 'cottage', 'workshop', 'writer', 'sandstone'].includes(kind)) {
-    const cx = Math.round(w * 0.72);
-    c.fillStyle = '#5b4329';
-    c.fillRect(cx, ridgeY + 6, Math.round(TILE * 0.5), Math.round(TILE * 0.9));
-    c.fillStyle = trim;
-    c.fillRect(cx - 2, ridgeY + 4, Math.round(TILE * 0.5) + 4, 4);
-  }
-
-  // door, two windows (left dark: the lit overlay is a separate sprite)
-  const doorW = Math.round(TILE * 0.85);
-  const doorH = Math.round(TILE * 1.1);
-  const doorX = (w - doorW) >> 1;
+  // the window on the left wall, where its light seems to come from; a door on the right wall
+  const along = (from, to, t, lift) => ({
+    x: from.x + (to.x - from.x) * t,
+    y: from.y + (to.y - from.y) * t - lift,
+  });
   c.fillStyle = trim;
-  c.fillRect(doorX - 2, baseY - doorH - 2, doorW + 4, doorH + 2);
+  c.beginPath();
+  c.moveTo(along(left, bottom, 0.24, 30).x, along(left, bottom, 0.24, 30).y);
+  c.lineTo(along(left, bottom, 0.56, 30).x, along(left, bottom, 0.56, 30).y);
+  c.lineTo(along(left, bottom, 0.56, 78).x, along(left, bottom, 0.56, 78).y);
+  c.lineTo(along(left, bottom, 0.24, 78).x, along(left, bottom, 0.24, 78).y);
+  c.closePath();
+  c.fill();
+  c.fillStyle = '#23304a';
+  c.beginPath();
+  c.moveTo(along(left, bottom, 0.26, 34).x, along(left, bottom, 0.26, 34).y);
+  c.lineTo(along(left, bottom, 0.54, 34).x, along(left, bottom, 0.54, 34).y);
+  c.lineTo(along(left, bottom, 0.54, 74).x, along(left, bottom, 0.54, 74).y);
+  c.lineTo(along(left, bottom, 0.26, 74).x, along(left, bottom, 0.26, 74).y);
+  c.closePath();
+  c.fill();
+  c.fillStyle = trim;
+  c.beginPath();
+  c.moveTo(along(bottom, right, 0.3, 0).x, along(bottom, right, 0.3, 0).y);
+  c.lineTo(along(bottom, right, 0.62, 0).x, along(bottom, right, 0.62, 0).y);
+  c.lineTo(along(bottom, right, 0.62, 64).x, along(bottom, right, 0.62, 64).y);
+  c.lineTo(along(bottom, right, 0.3, 64).x, along(bottom, right, 0.3, 64).y);
+  c.closePath();
+  c.fill();
   c.fillStyle = '#2a1f18';
-  c.fillRect(doorX, baseY - doorH, doorW, doorH);
-  c.fillStyle = trim;
-  c.fillRect(doorX + 3, baseY - doorH + 3, doorW - 6, 3);
-
-  for (const wx of [inset + Math.round(TILE * 0.5), w - inset - Math.round(TILE * 1.5)]) {
-    c.fillStyle = trim;
-    c.fillRect(wx - 2, eaveY + 12, TILE + 4, TILE - 4);
-    c.fillStyle = '#23304a';
-    c.fillRect(wx, eaveY + 14, TILE, TILE - 8);
-    c.fillStyle = 'rgba(120, 160, 220, 0.25)';
-    c.fillRect(wx, eaveY + 14, TILE >> 1, TILE - 8);
-  }
+  c.beginPath();
+  c.moveTo(along(bottom, right, 0.32, 2).x, along(bottom, right, 0.32, 2).y);
+  c.lineTo(along(bottom, right, 0.6, 2).x, along(bottom, right, 0.6, 2).y);
+  c.lineTo(along(bottom, right, 0.6, 62).x, along(bottom, right, 0.6, 62).y);
+  c.lineTo(along(bottom, right, 0.32, 62).x, along(bottom, right, 0.32, 62).y);
+  c.closePath();
+  c.fill();
 
   tex.refresh();
   return key;
@@ -342,16 +431,12 @@ function houseTexture(scene, kind) {
  */
 const ROOM_FLOOR_BAND = 400;
 const ROOM_RUG_BAND = 390;
-const houseDepthOf = (plot) => (plot.y + plot.h) * TILE;
+const houseDepthOf = (plot) => footAnchor({ x: plot.x, y: plot.y, w: plot.w ?? PLOT_W, h: plot.h ?? PLOT_H }).y;
 
-/** Where a resident's window light sits on its house, in world px. */
-const windowSpot = (plot, side) => {
-  const w = (PLOT_W - 2) * TILE;
-  const h = (PLOT_H - 2) * TILE;
-  const inset = Math.round(TILE * 0.6);
-  const x = plot.house.x * TILE + (side === 'left' ? inset + Math.round(TILE * 0.5) : w - inset - Math.round(TILE * 1.5));
-  const y = plot.house.y * TILE + Math.round(h * 0.46) + 14;
-  return { x, y, w: TILE, h: TILE - 8 };
+/** Where a resident's window light sits on its house, in world px (the left wall, GUL-2690). */
+const windowSpot = (plot) => {
+  const anchor = houseAnchor(plot.house);
+  return { x: anchor.x + 44, y: anchor.y - 124, w: 40, h: 56 };
 };
 
 /**
@@ -383,10 +468,10 @@ export class Town {
     this.updateShade();
   }
 
-  // the whole town in world px: the layout's own bounds, grass margin excluded
+  // the town's own iso box, the grass margin excluded (GUL-2690)
   get bounds() {
-    const b = this.layout.bounds;
-    return new Phaser.Geom.Rectangle(b.x * TILE, b.y * TILE, b.w * TILE, b.h * TILE);
+    const b = isoBox(this.layout.bounds);
+    return new Phaser.Geom.Rectangle(b.x, b.y, b.w, b.h);
   }
 
   // the plots, the cowork and the roads, without the grass: what the overview frames
@@ -395,25 +480,23 @@ export class Town {
     return new Phaser.Geom.Rectangle(f.x, f.y, f.w, f.h);
   }
 
-  /** GUL-2584, GUL-2612: the world-px point the overview centres on — the plaza's centre. */
+  /** GUL-2584, GUL-2612, GUL-2690: the world-px point the overview centres on — the plaza's
+   * centre through the projection. */
   get overviewFocus() {
     const c = this.layout.centre;
-    return { x: c.x * TILE, y: c.y * TILE };
+    return tileCentre(c.x, c.y);
   }
 
   /** GUL-2584: one house picture's width in world px — what keeps a house readable on screen. */
   get houseWidth() {
     const plot = this.layout.plots[0];
-    return plot ? plot.house.w * TILE : (PLOT_W - 2) * TILE;
+    return plot ? houseAnchor(plot.house).w : (PLOT_W - 2 + PLOT_H - 2) * 16;
   }
 
   // everything worth scrolling to: the town plus its grass margin and a roof-height of sky
   get worldBounds() {
-    const b = this.layout.bounds;
-    const m = this.margin * TILE;
-    return new Phaser.Geom.Rectangle(
-      b.x * TILE - m, b.y * TILE - m, b.w * TILE + m * 2, b.h * TILE + m * 2,
-    );
+    const w = townWorld(this.layout);
+    return new Phaser.Geom.Rectangle(w.x, w.y, w.w, w.h);
   }
 
   get night() {
@@ -422,7 +505,8 @@ export class Town {
 
   /** The resident a click at a world point belongs to (GUL-2405): its plot or its desk. */
   officeAt(wx, wy) {
-    const hit = townHit(this.layout, wx, wy);
+    const t = unproject(wx, wy);
+    const hit = townHit(this.layout, t.tx, t.ty);
     return hit ? this.offices.get(this.agents[hit.index]) || null : null;
   }
 
@@ -473,7 +557,7 @@ export class Town {
       scene,
       zones: roomZones(layout),
       grid: homeGrid,
-      tileToWorld: (tx, ty) => ({ x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2 }),
+      tileToWorld: tileCentre,
       path: (from, to) => townPath(nav.grid, from, to),
       // helpers.js walks its bots in room-local tiles; the town's zones are already absolute
       ox: 0,
@@ -525,9 +609,8 @@ export class Town {
       loopSprites: new Map(),
     };
     resident.tileToWorld = nav.tileToWorld;
-    resident.bounds = new Phaser.Geom.Rectangle(
-      plot.x * TILE, plot.y * TILE, PLOT_W * TILE, PLOT_H * TILE,
-    );
+    const plotBox = isoBox({ x: plot.x, y: plot.y, w: PLOT_W, h: PLOT_H });
+    resident.bounds = new Phaser.Geom.Rectangle(plotBox.x, plotBox.y, plotBox.w, plotBox.h);
     const sheet = scene.textures.exists('sheet-office-01')
       ? 'sheet-office-01'
       : ensureCharacterSheet(scene, `ph-sheet-${agentId}`, AGENT_COLORS[index % AGENT_COLORS.length]);
@@ -536,7 +619,7 @@ export class Town {
     resident.helpers = new Helpers(resident);
 
     // the window light: a sign on the house front, above the house picture, never in the room
-    const spot = windowSpot(plot, 'right');
+    const spot = windowSpot(plot);
     resident.window = scene.add.rectangle(spot.x, spot.y, spot.w, spot.h, 0xffd27a, 1).setOrigin(0, 0)
       .setDepth(houseDepthOf(plot) + 1).setAlpha(0);
     // the label rides the character (updateLabels), it is not pinned to the door tile
@@ -604,7 +687,7 @@ export class Town {
     // the window light never moves into the room: it keeps its spot on the house front, and
     // only its colour follows the look — blue while the tv flickers, warm otherwise, dark for
     // every look that is not home. Its alpha belongs to the house (windowAlpha).
-    const spot = windowSpot(resident.plot, 'right');
+    const spot = windowSpot(resident.plot);
     resident.window.setPosition(spot.x, spot.y);
     resident.window.setFillStyle(
       look === 'home' && loops.includes('tv_flicker') ? 0x9fd0ff : look === 'home' ? 0xffd27a : 0x33507a,
@@ -667,10 +750,11 @@ export class Town {
       const w = objectSize(prop, 'w');
       const h = objectSize(prop, 'h');
       if (!Number.isInteger(tx) || !Number.isInteger(ty)) continue;
-      const x = (plot.house.x + tx) * TILE;
-      const y = (plot.house.y + ty + h) * TILE;
-      const sprite = scene.add.image(x, y, frames[0]).setOrigin(0, 1)
-        .setDepth((plot.house.y + ty + h) * TILE + 1);
+      const anchor = footAnchor({
+        x: plot.house.x + tx, y: plot.house.y + ty, w, h,
+      });
+      const sprite = scene.add.image(anchor.x, anchor.y, frames[0]).setOrigin(0.5, 1)
+        .setDepth(anchor.y + 1);
       if (frames.length > 1) {
         let frame = 0;
         sprite.loopTimer = scene.time.addEvent({
@@ -693,9 +777,9 @@ export class Town {
   }
 
   updateShade() {
-    const b = this.bounds;
+    const b = townWorld(this.layout);
     const night = this.night;
-    this.shade.setPosition(b.x, b.y).setSize(b.width, b.height);
+    this.shade.setPosition(b.x, b.y).setSize(b.w, b.h);
     this.shade.setAlpha(night ? NIGHT_ALPHA : 0);
     this.updateRoofs();
   }
@@ -803,22 +887,23 @@ export class Town {
       const houseDepth = houseDepthOf(plot);
       const room = roomTexture(scene, plot.kind, variant, interior);
       const images = [];
-      const floor = scene.add.image(plot.house.x * TILE, plot.house.y * TILE, room)
+      const local = isoBox({ x: 0, y: 0, w: interior.width, h: interior.height });
+      const corner = project(plot.house.x, plot.house.y);
+      const floor = scene.add.image(corner.x + local.x, corner.y + local.y, room)
         .setOrigin(0, 0).setDepth(houseDepth - ROOM_FLOOR_BAND);
       this.shell.push(floor);
       images.push(floor);
       for (const prop of objectsOf(interior, 'furniture')) {
         const key = `interior-prop-${prop.name}`;
         if (!scene.textures.exists(key)) continue;
+        if (isFloorProp(prop.name)) continue; // baked into the floor, so it lies flat
         const tx = Number(prop.tx);
         const ty = Number(prop.ty);
         if (!Number.isInteger(tx) || !Number.isInteger(ty)) continue;
-        const y = (plot.house.y + ty + objectSize(prop, 'h')) * TILE;
-        // a rug lies on the floor: it goes in the floor band, under the character and under
-        // everything that stands up, so it never sorts against them
-        const depth = isFloorProp(prop.name) ? houseDepth - ROOM_RUG_BAND : y + 1;
-        const img = scene.add.image((plot.house.x + tx) * TILE, y, key)
-          .setOrigin(0, 1).setDepth(depth);
+        const anchor = footAnchor({
+          x: plot.house.x + tx, y: plot.house.y + ty, w: objectSize(prop, 'w'), h: objectSize(prop, 'h'),
+        });
+        const img = scene.add.image(anchor.x, anchor.y, key).setOrigin(0.5, 1).setDepth(anchor.y + 1);
         this.shell.push(img);
         images.push(img);
       }
@@ -831,7 +916,8 @@ export class Town {
     const { width, height } = this.layout;
     const key = 'town-ground';
     if (scene.textures.exists(key)) scene.textures.remove(key);
-    const tex = scene.textures.createCanvas(key, width * TILE, height * TILE);
+    const box = isoBox({ x: 0, y: 0, w: width, h: height });
+    const tex = scene.textures.createCanvas(key, box.w, box.h);
     const c = tex.context;
     c.imageSmoothingEnabled = false;
     for (let ty = 0; ty < height; ty++) {
@@ -839,36 +925,52 @@ export class Town {
         const name = groundTileAt(this.layout, tx, ty);
         const art = name.startsWith('road_') ? dirtRoadTexture(scene, name) : townTileKey(name);
         const src = scene.textures.get(placeholder(scene, art, name)).getSourceImage();
-        c.drawImage(src, 0, 0, src.width, src.height, tx * TILE, ty * TILE, TILE, TILE);
+        const p = project(tx, ty);
+        blitDiamond(c, src, p.x - box.x, p.y - box.y);
       }
     }
     tex.refresh();
     this.ground = key;
-    const img = scene.add.image(0, 0, key).setOrigin(0, 0).setDepth(-5000);
+    const img = scene.add.image(box.x, box.y, key).setOrigin(0, 0).setDepth(-5000);
     this.shell.push(img);
-    // grass well past the town's edge, so the overview never ends on the map's last tile
+    // grass over the whole world (margin and sky included), so the overview never ends on the
+    // map's last tile and no corner of the window shows the page background (GUL-2690)
     const grass = ['grass_a', 'grass_b', 'grass_c']
       .map((name) => scene.textures.get(placeholder(scene, townTileKey(name), name)).getSourceImage());
-    const m = this.margin * TILE;
-    const edge = scene.textures.createCanvas('town-edge', width * TILE + m * 2, height * TILE + m * 2);
+    const world = townWorld(this.layout);
+    const edge = scene.textures.createCanvas('town-edge', Math.ceil(world.w), Math.ceil(world.h));
     const e = edge.context;
     e.imageSmoothingEnabled = false;
-    for (let y = 0; y < edge.height; y += TILE) {
-      for (let x = 0; x < edge.width; x += TILE) {
-        const src = grass[hashName(`${x},${y}`) % grass.length];
-        e.drawImage(src, 0, 0, src.width, src.height, x, y, TILE, TILE);
+    const corners = [
+      unproject(world.x, world.y), unproject(world.x + world.w, world.y),
+      unproject(world.x, world.y + world.h), unproject(world.x + world.w, world.y + world.h),
+    ];
+    const pad = 3;
+    const tx0 = Math.floor(Math.min(...corners.map((p) => p.tx))) - pad;
+    const tx1 = Math.ceil(Math.max(...corners.map((p) => p.tx))) + pad;
+    const ty0 = Math.floor(Math.min(...corners.map((p) => p.ty))) - pad;
+    const ty1 = Math.ceil(Math.max(...corners.map((p) => p.ty))) + pad;
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const p = project(tx, ty);
+        const cxp = p.x - world.x;
+        const cyp = p.y - world.y;
+        if (cxp > world.w || cyp > world.h || cxp + ISO_W < 0 || cyp + ISO_H < 0) continue;
+        const src = grass[hashName(`${tx},${ty}`) % grass.length];
+        blitDiamond(e, src, cxp, cyp);
       }
     }
     edge.refresh();
-    this.shell.unshift(scene.add.image(-m, -m, 'town-edge').setOrigin(0, 0).setDepth(-5001));
+    this.shell.unshift(scene.add.image(world.x, world.y, 'town-edge').setOrigin(0, 0).setDepth(-5001));
   }
 
   drawHouses() {
     const scene = this.scene;
     for (const plot of this.layout.plots) {
-      const img = scene.add.image(plot.house.x * TILE, plot.house.y * TILE, houseTexture(scene, plot.kind))
-        .setOrigin(0, 0)
-        .setDepth((plot.y + plot.h) * TILE);
+      const anchor = houseAnchor(plot.house);
+      const img = scene.add.image(anchor.x, anchor.y, houseTexture(scene, plot.kind))
+        .setOrigin(0, 1)
+        .setDepth(houseDepthOf(plot));
       this.shell.push(img);
       this.houses.set(plot.index, img);
     }
@@ -878,28 +980,29 @@ export class Town {
   // the lantern-lit plank fence around every lot, with its gate on the plot's door
   drawFences() {
     const scene = this.scene;
+    const post = (name, tx, ty, depth) => {
+      const a = footAnchor({ x: tx, y: ty, w: 1, h: 1 });
+      const img = scene.add.image(a.x, a.y, placeholder(scene, townTileKey(name), name))
+        .setOrigin(0.5, 1).setDepth(depth);
+      this.shell.push(img);
+    };
     for (const plot of this.layout.plots) {
-      const tile = (name, tx, ty, depth) => {
-        const img = scene.add.image(tx * TILE, ty * TILE, placeholder(scene, townTileKey(name), name))
-          .setOrigin(0, 0).setDepth(depth);
-        this.shell.push(img);
-      };
-      const base = (plot.y + plot.h) * TILE - 2;
+      const base = footAnchor(plot).y;
       const top = plot.y;
       const bottom = plot.y + plot.h - 1;
       const left = plot.x;
       const right = plot.x + plot.w - 1;
       for (let x = left + 1; x < right; x++) {
-        tile('fence_h', x, top, base);
-        tile('fence_h', x, bottom, base);
+        post('fence_h', x, top, base);
+        post('fence_h', x, bottom, base);
       }
       for (let y = top + 1; y < bottom; y++) {
-        tile('fence_v', left, y, base);
-        tile('fence_v', right, y, base);
+        post('fence_v', left, y, base);
+        post('fence_v', right, y, base);
       }
-      for (const [x, y] of [[left, top], [right, top], [left, bottom], [right, bottom]]) tile('fence_post', x, y, base);
+      for (const [x, y] of [[left, top], [right, top], [left, bottom], [right, bottom]]) post('fence_post', x, y, base);
       const door = plot.door;
-      tile('fence_gate', door.tx, door.ty, base + 1);
+      post('fence_gate', door.tx, door.ty, base + 1);
     }
   }
 
@@ -908,8 +1011,8 @@ export class Town {
     const scene = this.scene;
     const desk = furnitureTexture(scene, 'desk');
     for (const d of this.layout.desks) {
-      const img = scene.add.image(d.tx * TILE, d.ty * TILE, desk).setOrigin(0, 0)
-        .setDepth((d.ty + 1) * TILE);
+      const a = footAnchor({ x: d.tx, y: d.ty, w: 1, h: 1 });
+      const img = scene.add.image(a.x, a.y, desk).setOrigin(0.5, 1).setDepth(a.y);
       this.shell.push(img);
     }
     const spots = [
@@ -920,13 +1023,14 @@ export class Town {
     ];
     for (const [kind, at, size] of spots) {
       const key = furnitureTexture(scene, kind);
-      for (let dy = 0; dy < size; dy++) {
-        for (let dx = 0; dx < size; dx++) {
-          const tx = this.layout.cowork.x + at.tx + dx;
-          const ty = this.layout.cowork.y + at.ty + dy;
-          this.shell.push(scene.add.image(tx * TILE, ty * TILE, key).setOrigin(0, 0).setDepth((ty + 1) * TILE - 1));
-        }
-      }
+      const a = footAnchor({
+        x: this.layout.cowork.x + at.tx,
+        y: this.layout.cowork.y + at.ty,
+        w: size,
+        h: size,
+      });
+      const img = scene.add.image(a.x, a.y, key).setOrigin(0.5, 1).setDepth(a.y - 1);
+      this.shell.push(img);
     }
   }
 
@@ -934,9 +1038,8 @@ export class Town {
     const scene = this.scene;
     for (const item of townDecor(this.layout)) {
       const key = placeholder(scene, townPropKey(item.name), item.name);
-      const img = scene.add.image(item.tx * TILE + TILE / 2, item.ty * TILE + TILE, key)
-        .setOrigin(0.5, 1)
-        .setDepth((item.ty + 1) * TILE);
+      const a = footAnchor({ x: item.tx, y: item.ty, w: 1, h: 1 });
+      const img = scene.add.image(a.x, a.y, key).setOrigin(0.5, 1).setDepth(a.y);
       this.shell.push(img);
     }
   }

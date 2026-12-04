@@ -6,7 +6,7 @@
 // Nothing here touches Phaser at module scope: the Node tests import this file with no
 // `Phaser` global, so every sprite, texture and rectangle is made inside a method.
 import { TILE, COLORS } from './config.js';
-import { ISO_W, ISO_H, project, unproject, tileCentre, isoBox, footAnchor, houseAnchor } from './iso.js';
+import { ISO_W, ISO_H, project, unproject, tileCentre, isoBox, footAnchor, houseAnchor, houseCorners } from './iso.js';
 import { layoutTown, buildTownGrid, townPath, PLOT_W, PLOT_H } from './town.js';
 import { townAgentsFor } from './rooms.js';
 import { townZones, isNight, houseLook } from './town-life.js';
@@ -289,6 +289,33 @@ const FURNITURE = {
   books: ['#4a3b63', '#c7b0e0', '#e8cf9a'],
 };
 
+// The lantern-lit plank fence around every lot, drawn flat in the ground. Every plot's
+// pieces come from fenceTiles() below, so the ring is one pure list: the art is blitted into
+// the ground canvas as tiles, never placed as a standing image over the grass (GUL-2703).
+export function fenceTiles(plot) {
+  const w = plot.w ?? PLOT_W;
+  const h = plot.h ?? PLOT_H;
+  const left = plot.x;
+  const right = plot.x + w - 1;
+  const top = plot.y;
+  const bottom = plot.y + h - 1;
+  const pieces = [];
+  for (let x = left + 1; x < right; x++) {
+    pieces.push({ name: 'fence_h', tx: x, ty: top });
+    pieces.push({ name: 'fence_h', tx: x, ty: bottom });
+  }
+  for (let y = top + 1; y < bottom; y++) {
+    pieces.push({ name: 'fence_v', tx: left, ty: y });
+    pieces.push({ name: 'fence_v', tx: right, ty: y });
+  }
+  for (const [tx, ty] of [[left, top], [right, top], [left, bottom], [right, bottom]]) {
+    pieces.push({ name: 'fence_post', tx, ty });
+  }
+  const door = plot.door || { tx: left, ty: bottom };
+  pieces.push({ name: 'fence_gate', tx: door.tx, ty: door.ty });
+  return pieces;
+}
+
 function furnitureTexture(scene, kind) {
   const key = `town-furniture-${kind}`;
   if (scene.textures.exists(key)) return key;
@@ -307,10 +334,22 @@ function furnitureTexture(scene, kind) {
  * A house of `kind`, drawn once per kind (GUL-2690): a plain isometric block standing on its
  * 10 x 8 footprint, 288 px wide — the size the art generator makes (G2), so W1 can replace it.
  * The footprint diamond sits at the bottom of the canvas, its bottom corner 160 px from the
- * left edge; two front walls 96 px high and a flat roof rise from it.
+ * left edge; two front walls 96 px high and a flat roof rise from it. Every corner comes from
+ * houseCorners() (GUL-2703), so the block is the footprint and not an approximation of it.
  */
-const HOUSE_ART = 288; // (10 + 8) * 16, the projected width of the footprint
+const HOUSE_TILES_W = 10;
+const HOUSE_TILES_H = 8;
+const HOUSE_ART = (HOUSE_TILES_W + HOUSE_TILES_H) * 16; // 288, the projected width
 const HOUSE_WALL_PX = 96;
+
+/** A hex colour scaled by `k`, for the wall away from the light. */
+const darken = (hex, k) => {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.round(((n >> 16) & 0xff) * k);
+  const g = Math.round(((n >> 8) & 0xff) * k);
+  const b = Math.round((n & 0xff) * k);
+  return `rgb(${r}, ${g}, ${b})`;
+};
 
 function houseTexture(scene, kind) {
   const key = `town-house-${kind}`;
@@ -321,11 +360,8 @@ function houseTexture(scene, kind) {
   const tex = scene.textures.createCanvas(key, w, h);
   const c = tex.context;
   c.imageSmoothingEnabled = false;
-  // the footprint diamond: top (128, 144), right (288, 216), bottom (160, 288), left (0, 216)
-  const top = { x: w / 2 - 16, y: h / 2 };
-  const right = { x: w, y: h / 2 + w / 4 };
-  const bottom = { x: w / 2 + 16, y: h };
-  const left = { x: 0, y: h / 2 + w / 4 };
+  // the footprint diamond: top (128, 144), right (288, 224), bottom (160, 288), left (0, 208)
+  const { top, right, bottom, left } = houseCorners({ x: 0, y: 0, w: HOUSE_TILES_W, h: HOUSE_TILES_H });
   const up = (p) => ({ x: p.x, y: p.y - HOUSE_WALL_PX });
 
   // the shadow the block throws on its lot
@@ -338,7 +374,8 @@ function houseTexture(scene, kind) {
   c.closePath();
   c.fill();
 
-  // the two front walls: the left one lit, the right one 25% darker
+  // the two front walls: the left one lit, the right one a darker solid, so it is a wall
+  // rather than a see-through tint over the grass behind it
   c.fillStyle = wall;
   c.beginPath();
   c.moveTo(left.x, left.y);
@@ -347,7 +384,7 @@ function houseTexture(scene, kind) {
   c.lineTo(left.x, left.y - HOUSE_WALL_PX);
   c.closePath();
   c.fill();
-  c.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  c.fillStyle = darken(wall, 0.62);
   c.beginPath();
   c.moveTo(bottom.x, bottom.y);
   c.lineTo(right.x, right.y);
@@ -866,7 +903,6 @@ export class Town {
     this.drawDecor();
     this.drawRooms();
     this.drawHouses();
-    this.drawFences();
     for (const resident of this.offices.values()) this.syncLoops(resident);
   }
 
@@ -929,6 +965,13 @@ export class Town {
         blitDiamond(c, src, p.x - box.x, p.y - box.y);
       }
     }
+    for (const plot of this.layout.plots) {
+      for (const piece of fenceTiles(plot)) {
+        const src = scene.textures.get(placeholder(scene, townTileKey(piece.name), piece.name)).getSourceImage();
+        const p = project(piece.tx, piece.ty);
+        blitDiamond(c, src, p.x - box.x, p.y - box.y);
+      }
+    }
     tex.refresh();
     this.ground = key;
     const img = scene.add.image(box.x, box.y, key).setOrigin(0, 0).setDepth(-5000);
@@ -975,35 +1018,6 @@ export class Town {
       this.houses.set(plot.index, img);
     }
     this.updateRoofs();
-  }
-
-  // the lantern-lit plank fence around every lot, with its gate on the plot's door
-  drawFences() {
-    const scene = this.scene;
-    const post = (name, tx, ty, depth) => {
-      const a = footAnchor({ x: tx, y: ty, w: 1, h: 1 });
-      const img = scene.add.image(a.x, a.y, placeholder(scene, townTileKey(name), name))
-        .setOrigin(0.5, 1).setDepth(depth);
-      this.shell.push(img);
-    };
-    for (const plot of this.layout.plots) {
-      const base = footAnchor(plot).y;
-      const top = plot.y;
-      const bottom = plot.y + plot.h - 1;
-      const left = plot.x;
-      const right = plot.x + plot.w - 1;
-      for (let x = left + 1; x < right; x++) {
-        post('fence_h', x, top, base);
-        post('fence_h', x, bottom, base);
-      }
-      for (let y = top + 1; y < bottom; y++) {
-        post('fence_v', left, y, base);
-        post('fence_v', right, y, base);
-      }
-      for (const [x, y] of [[left, top], [right, top], [left, bottom], [right, bottom]]) post('fence_post', x, y, base);
-      const door = plot.door;
-      post('fence_gate', door.tx, door.ty, base + 1);
-    }
   }
 
   // the cowork: desks with a seat under each, and the four shared spots town-life.js names

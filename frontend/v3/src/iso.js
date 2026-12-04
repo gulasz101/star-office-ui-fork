@@ -56,3 +56,21 @@ export function houseAnchor(rect) {
   const box = isoBox(rect);
   return { x: box.x, y: box.y + box.h, w: box.w, h: box.h };
 }
+
+/**
+ * The four corners of a house picture's footprint diamond, in the picture's own px
+ * (GUL-2703). The picture is (w + h) * 16 square and the diamond sits in its bottom half: the
+ * top corner h * 16 from the left edge, the bottom w * 16, the left and right at the middle
+ * column. For a 10 x 8 house: top (128, 144), left (0, 208), right (288, 224), bottom (160, 288).
+ */
+export function houseCorners(rect) {
+  const w = widthOf(rect);
+  const h = heightOf(rect);
+  const H = (w + h) * 16;
+  return {
+    top: { x: h * 16, y: H - (w + h) * 8 },
+    left: { x: 0, y: H - w * 8 },
+    right: { x: (w + h) * 16, y: H - h * 8 },
+    bottom: { x: w * 16, y: H },
+  };
+}

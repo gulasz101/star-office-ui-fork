@@ -161,12 +161,12 @@ def near(colour, palette) -> bool:
                for pr, pg, pb in palette)
 
 
-def colour_share(png: bytes, palette, rows: tuple[int, int], zoom: float) -> float:
-    """Fraction of pixels in `rows` (a 32 px tile grid, at `zoom`) that hold a palette colour."""
+def colour_share(png: bytes, palette, rows: tuple[float, float], zoom: float) -> float:
+    """Fraction of pixels in `rows` (fractions of the clipped height) that hold a palette colour."""
     with Image.open(io.BytesIO(png)) as img:
         img = img.convert('RGB')
-        top = int(rows[0] * TILE * zoom)
-        bottom = int(round(rows[1] * TILE * zoom))
+        top = int(rows[0] * img.height)
+        bottom = int(round(rows[1] * img.height))
         if img.height < bottom or img.width <= 0:
             raise Failure(f'3 the house rect is not on screen (clip {img.width}x{img.height} for rows {rows})')
         bottom = min(img.height, bottom)
@@ -234,15 +234,23 @@ READ_RECT = """
   const cam = scene.cameras.main;
   const view = cam.worldView;
   const zoom = cam.zoom;
+  // the footprint's projected box through the town's one projection (GUL-2703): the left
+  // edge sits at project(tx - h, ty), the right edge at project(tx + w + h, ty) and the
+  // bottom corner at project(tx + w, ty + h)
+  const iso = window.__lodge.iso;
+  const top = iso.project(house.tx, house.ty);
+  const left = iso.project(house.tx - house.h, house.ty);
+  const right = iso.project(house.tx + house.w + house.h, house.ty);
+  const bottom = iso.project(house.tx + house.w, house.ty + house.h);
   return {
-    x: (house.tx * %d - view.x) * zoom,
-    y: (house.ty * %d - view.y) * zoom,
-    width: house.w * %d * zoom,
-    height: house.h * %d * zoom,
+    x: (left.x - view.x) * zoom,
+    y: (top.y - view.y) * zoom,
+    width: (right.x - left.x) * zoom,
+    height: (bottom.y - top.y) * zoom,
     zoom,
   };
 }
-""" % (SCENE, TILE, TILE, TILE, TILE)
+""" % SCENE
 
 SETTLE = """
 () => {
@@ -362,8 +370,8 @@ def run(workdir: str, headless: bool) -> None:
                 closed_shot = os.path.join(shots, f'1-closed-{kind}.png')
                 zoom_before = rect['zoom']
                 closed_png = shot(page, rect, closed_shot)
-                floor_before = colour_share(closed_png, floor, (2, 8), zoom_before)
-                wall_before = colour_share(closed_png, wall, (0, 1), zoom_before)
+                floor_before = colour_share(closed_png, floor, (0.4, 1.0), zoom_before)
+                wall_before = colour_share(closed_png, wall, (0.0, 0.25), zoom_before)
                 print(f'before click: zoom {zoom_before:.2f} floor {floor_before:.2f} wall {wall_before:.2f}')
 
                 clip = clip_of(rect)
@@ -378,8 +386,8 @@ def run(workdir: str, headless: bool) -> None:
                 rect = house_rect(page, info['house'])
                 open_shot = os.path.join(shots, f'2-room-{kind}.png')
                 open_png = shot(page, rect, open_shot)
-                floor_after = colour_share(open_png, floor, (2, 8), rect['zoom'])
-                wall_after = colour_share(open_png, wall, (0, 1), rect['zoom'])
+                floor_after = colour_share(open_png, floor, (0.4, 1.0), rect['zoom'])
+                wall_after = colour_share(open_png, wall, (0.0, 0.25), rect['zoom'])
                 print(f'after click:  floor {floor_after:.2f} wall {wall_after:.2f}')
                 if floor_after < MIN_ROOM_SHARE:
                     raise Failure(f'3 only {floor_after:.0%} of the open room is {kind} floor (needs {MIN_ROOM_SHARE:.0%})')

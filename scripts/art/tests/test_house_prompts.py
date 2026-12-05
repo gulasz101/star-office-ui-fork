@@ -63,23 +63,11 @@ GROUND = re.compile(
     re.IGNORECASE,
 )
 
-# The base this branch was cut from (master 2555397). Only used when the checkout has
-# no master ref at all - GitHub's pull_request checkout is depth 1 and fetches the PR
-# merge ref, so `git show origin/master:...` is not available there. In the factory
-# worktree and on master CI, the git ref is used and these hashes are not.
-BASE_REFS = ("origin/master", "refs/remotes/origin/master", "master")
-BASE_HASHES = {
-    "note": "6189629ec8b9a05b4f11808422ad23c82ffe3209dbfa6d9cbdd3872785d7390c",
-    "camera": "fadae9df057ade09c983d7a0ab594f06034975960e76c351f5e8f242becb6d1b",
-    "roof": "a5fb26a4d8f54fff2725d0bcc780745f02da04031d9bbe9ddaa0e3b6571b8282",
-    "prop_add": "5d889622217dd76711a5e6c2d70fa4a7da1c80460f893ba3e664ea09cc1dd744",
-    "cowork_add": "0ff598e3acdbf5961ea14fcb3a2a74333c29e16184eb95a5823ef443e6f65c7b",
-    "houses": "819e4ea93ab93f9ee6d346cff26813a86e74dce4df1dba9dff1d8ec92d2ad6e5",
-    "props": "f50b816411bdd938ac0e2b20a306f2c6c2c37957456bbb28b41d7069d5a44050",
-    "cowork": "fef26c976e87d23f99192ccf9154d8bf8b1646b6de7c72bf77208c3889ba88fe",
-    "furniture": "3d6125442e9d93b8cd8506f36c63332aae908f365ae33ceff5e18b50fb333f03",
-    "footprints": "9c6eeb3da0206970bab787ae183686bb339e14b70b67e336a4824b00cc9ba273",
-}
+# The base this branch was cut from (master 2555397) is data, not a git ref: on every
+# branch cut from master - every factory worktree, GitHub's pull_request merge checkout -
+# `origin/master` IS the branch point, so a ref-based AC-2 can never see the rewrite and
+# goes red on master itself (GUL-2795). The pin lives next to this file.
+from test_prompts_base_pinned import BASE_HASHES  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -105,7 +93,7 @@ def _load() -> dict:
 
 def _master_prompts() -> dict | None:
     """prompts.json at master, or None when the checkout carries no master ref."""
-    for ref in BASE_REFS:
+    for ref in ("origin/master", "refs/remotes/origin/master", "master"):
         out = subprocess.run(
             ["git", "show", f"{ref}:scripts/art/prompts.json"],
             cwd=REPO, capture_output=True, text=True,
@@ -199,38 +187,23 @@ def test_hp_ac2_rest_unchanged():
     # The one edit this work order makes is the `houses` section, so AC-2 pins both
     # halves of "only houses changed": the other sections are untouched and `houses`
     # has actually been rewritten (on the base tree the second half is what fails,
-    # which is what keeps this AC red until green lands the prompts).
+    # which is what keeps this AC red until green lands the prompts). The base comes
+    # from the pinned BASE_HASHES, never from a git ref (GUL-2795).
     prompts = _load()
-    master = _master_prompts()
     failures: list[str] = []
 
-    if master is None:
-        if list(prompts) != list(BASE_HASHES):
-            failures.append(f"top-level keys {list(prompts)} != {list(BASE_HASHES)}")
-        for key, digest in BASE_HASHES.items():
-            if key not in prompts:
-                continue
-            if key == "houses":
-                if _digest(prompts[key]) == digest:
-                    failures.append(
-                        "houses is unchanged: the one-building rewrite is not in prompts.json"
-                    )
-                continue
-            if _digest(prompts[key]) != digest:
-                failures.append(f"{key} changed against master")
-    else:
-        if list(prompts) != list(master):
-            failures.append(f"top-level keys {list(prompts)} != master's {list(master)}")
-        for key in master:
-            if key not in prompts:
-                continue
-            if key == "houses":
-                if prompts[key] == master["houses"]:
-                    failures.append(
-                        "houses is unchanged: the one-building rewrite is not in prompts.json"
-                    )
-                continue
-            if prompts[key] != master[key]:
-                failures.append(f"{key} changed against master")
+    if list(prompts) != list(BASE_HASHES):
+        failures.append(f"top-level keys {list(prompts)} != {list(BASE_HASHES)}")
+    for key, digest in BASE_HASHES.items():
+        if key not in prompts:
+            continue
+        if key == "houses":
+            if _digest(prompts[key]) == digest:
+                failures.append(
+                    "houses is unchanged: the one-building rewrite is not in prompts.json"
+                )
+            continue
+        if _digest(prompts[key]) != digest:
+            failures.append(f"{key} changed against the pinned base")
 
     assert not failures, "\n".join(failures)

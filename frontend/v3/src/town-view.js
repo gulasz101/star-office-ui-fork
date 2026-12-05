@@ -7,7 +7,7 @@
 // `Phaser` global, so every sprite, texture and rectangle is made inside a method.
 import { TILE, COLORS } from './config.js';
 import { ISO_W, ISO_H, project, unproject, tileCentre, isoBox, footAnchor, houseAnchor, houseCorners } from './iso.js';
-import { layoutTown, buildTownGrid, townPath, PLOT_W, PLOT_H } from './town.js';
+import { HOUSE_KINDS, layoutTown, buildTownGrid, townPath, PLOT_W, PLOT_H } from './town.js';
 import { townAgentsFor } from './rooms.js';
 import { townZones, isNight, houseLook } from './town-life.js';
 import { groundTileAt, TOWN_TILE_NAMES, swapColours } from './town-tiles.js';
@@ -25,9 +25,22 @@ import { Helpers } from './helpers.js';
 export const TOWN_ART = {
   tiles: TOWN_TILE_NAMES.map((name) => [name, `assets/town/tiles/${name}.png`]),
   props: TOWN_PROP_NAMES.map((name) => [name, `assets/town/props/${name}.png`]),
+  houses: HOUSE_KINDS.map((kind) => [kind, `assets/town/houses/${kind}.png`]),
 };
 export const townTileKey = (name) => `town-tile-${name}`;
 export const townPropKey = (name) => `town-prop-${name}`;
+export const townHouseKey = (kind) => `town-house-art-${kind}`;
+
+/**
+ * The picture to draw a house with: its kind's sprite when it loaded, else the cottage sprite,
+ * else `null` so the caller draws the plain block instead. `has` is `(key) => boolean`.
+ */
+export function houseArtKey(kind, has) {
+  const own = townHouseKey(kind);
+  if (has(own)) return own;
+  const cottage = townHouseKey('cottage');
+  return has(cottage) ? cottage : null;
+}
 
 const widthOf = (r) => r.w ?? r.width;
 const heightOf = (r) => r.h ?? r.height;
@@ -491,7 +504,7 @@ export class Town {
     this.grid = buildTownGrid(this.layout);
     this.ground = null;
     this.shell = []; // ground, fences, houses and props, cleared and redrawn on a rebuild
-    this.houses = new Map(); // plot index -> roof sprite, faded by roofAlpha()
+    this.houses = new Map(); // plot index -> house picture, faded by houseAlphas()
     this.rooms = new Map(); // plot index -> the room images (floor, furniture) hidden with it
     this.looks = []; // one window overlay per resident
     this.idleSince = new Map();
@@ -822,20 +835,20 @@ export class Town {
   }
 
   /**
-   * This plot's house alpha right now: the roof sprite is the record (1 closed, 0 open, and
+   * This plot's house alpha right now: the house picture is the record (1 closed, 0 open, and
    * anything between while it fades). The window light and the room follow it.
    */
   houseAlphaOf(index) {
-    const roof = this.houses && this.houses.get(index);
-    return roof ? roof.alpha : 1;
+    const picture = this.houses && this.houses.get(index);
+    return picture ? picture.alpha : 1;
   }
 
   /**
-   * GUL-2338: the roof is solid from outside and gone while the room is focused or the
+   * GUL-2338: the house front is solid from outside and gone while the room is focused or the
    * camera is at the interior zoom (INTERIOR_ZOOM in interiors.js), so the room shows through.
    * GUL-2562: a closed house hides its room — the floor and every furniture image of that plot
-   * are visible only while its roof is open — and the window light on the house front takes
-   * its alpha from the same number.
+   * are visible only while its house front is open — and the window light on the house front
+   * takes its alpha from the same number.
    */
   updateRoofs() {
     if (!this.houses || !this.houses.size) return;
@@ -848,9 +861,9 @@ export class Town {
       focusedIndex: focused && focused.plot ? focused.plot.index : null,
       zoom,
     });
-    for (const [index, roof] of this.houses) {
+    for (const [index, picture] of this.houses) {
       const alpha = alphas[index] ?? 1;
-      roof.setAlpha(alpha);
+      picture.setAlpha(alpha);
       const room = this.rooms && this.rooms.get(index);
       if (room) for (const img of room) img.setVisible(roomVisible(alpha));
       const resident = this.residentOnPlot(index);
@@ -907,7 +920,7 @@ export class Town {
   }
 
   /**
-   * The room behind every house: its floor and back wall under the roof sprite, then each
+   * The room behind every house: its floor and back wall under the house picture, then each
    * furniture prop anchored at the bottom of its footprint so the character sorts against it.
    * The images are kept per plot index in `this.rooms`, so updateRoofs() can hide them all
    * while the house is closed (GUL-2562).
@@ -1009,9 +1022,12 @@ export class Town {
 
   drawHouses() {
     const scene = this.scene;
+    const has = (key) => scene.textures.exists(key);
     for (const plot of this.layout.plots) {
       const anchor = houseAnchor(plot.house);
-      const img = scene.add.image(anchor.x, anchor.y, houseTexture(scene, plot.kind))
+      const art = houseArtKey(plot.kind, has);
+      const key = art === null ? houseTexture(scene, plot.kind) : art;
+      const img = scene.add.image(anchor.x, anchor.y, key)
         .setOrigin(0, 1)
         .setDepth(houseDepthOf(plot));
       this.shell.push(img);

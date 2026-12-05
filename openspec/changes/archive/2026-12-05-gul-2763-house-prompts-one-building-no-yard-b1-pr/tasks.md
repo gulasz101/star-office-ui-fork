@@ -1,0 +1,3 @@
+- [x] Rewrite the 8 house subject lines in scripts/art/prompts.json
+- [x] Add the one-building sentence to all 11 house prompts
+- [x] Tests HP AC-1

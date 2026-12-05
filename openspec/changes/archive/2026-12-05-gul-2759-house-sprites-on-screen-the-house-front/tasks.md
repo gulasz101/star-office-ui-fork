@@ -1,0 +1,4 @@
+- [x] Publish the B1 sprites to frontend/v3/assets/town/houses/
+- [x] Load the house sprites in main.js preload
+- [x] Draw each house from its sprite, cottage fallback, block when art is off
+- [x] Tests W1 AC-1 and AC-2

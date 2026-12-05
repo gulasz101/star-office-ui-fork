@@ -636,6 +636,127 @@
       "bytes": 1414,
       "width": 32,
       "height": 52
+    },
+    {
+      "name": "manor",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/manor.png",
+      "source": "assets/generated/town/batches/b1/manor_v1.png",
+      "sha256": "67d83172e9a8a58e4f04ee08a1db6c6fb4629e0888d0a157965996a528f4d847",
+      "bytes": 57881,
+      "width": 288,
+      "height": 288
+    },
+    {
+      "name": "mystery",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/mystery.png",
+      "source": "assets/generated/town/batches/b1/mystery_v1.png",
+      "sha256": "a2c89562b273310071ec8498b47717b080c4c850a28ca8b796b516067924c931",
+      "bytes": 26145,
+      "width": 288,
+      "height": 288
+    },
+    {
+      "name": "ops",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/ops.png",
+      "source": "assets/generated/town/batches/b1/ops_v1.png",
+      "sha256": "ce20716af6f8f40895da9ce3487aba0f7ea9561f53700d198c8ca922f7cb400d",
+      "bytes": 36716,
+      "width": 288,
+      "height": 288
+    },
+    {
+      "name": "workshop",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/workshop.png",
+      "source": "assets/generated/town/batches/b1/workshop_v1.png",
+      "sha256": "25bbdb9c5022a2eafe4f75beab0fcb01263eb8e3701fe90b27f73af2314f296c",
+      "bytes": 26877,
+      "width": 288,
+      "height": 288
+    },
+    {
+      "name": "watchtower",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/watchtower.png",
+      "source": "assets/generated/town/batches/b1/watchtower_v1.png",
+      "sha256": "a50c51bd7a8b719375ca7ff6cb530ad64afef1846d227c010e29404210810528",
+      "bytes": 29130,
+      "width": 288,
+      "height": 288
+    },
+    {
+      "name": "library",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/library.png",
+      "source": "assets/generated/town/batches/b1/library_v1.png",
+      "sha256": "7870e35991f94f36e4c040654c25119128bb4c81e0b395c2c3c1566a17d94423",
+      "bytes": 34630,
+      "width": 288,
+      "height": 288
+    },
+    {
+      "name": "writer",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/writer.png",
+      "source": "assets/generated/town/batches/b1/writer_v1.png",
+      "sha256": "65ddfcc68c6b63263f164d5ec17e132ab498bdb8ff78111966a3b86f304369b2",
+      "bytes": 25616,
+      "width": 288,
+      "height": 288
+    },
+    {
+      "name": "career",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/career.png",
+      "source": "assets/generated/town/batches/b1/career_v1.png",
+      "sha256": "51462cf6bdb67f993cc5e16c4b3fea5c27096dec07d3d3168342433fdb52cfac",
+      "bytes": 29013,
+      "width": 288,
+      "height": 288
+    },
+    {
+      "name": "atelier",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/atelier.png",
+      "source": "assets/generated/town/batches/b1/atelier_v1.png",
+      "sha256": "5d15e7560fd46b08b58d0763419cb3a265fac502feaa85926348e570fd1a54bf",
+      "bytes": 22995,
+      "width": 288,
+      "height": 288
+    },
+    {
+      "name": "sandstone",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/sandstone.png",
+      "source": "assets/generated/town/batches/b1/sandstone_v1.png",
+      "sha256": "c585ecb7245524a7c11d57c1c8f02b07e196ac90f892716cc68047a17dc18340",
+      "bytes": 29756,
+      "width": 288,
+      "height": 288
+    },
+    {
+      "name": "cottage",
+      "kind": "house",
+      "folder": "houses",
+      "file": "assets/town/houses/cottage.png",
+      "source": "assets/generated/town/batches/b1/cottage_v1.png",
+      "sha256": "2b6cbc3b0830793071687126363a4bb11afd921c15cf8a959fca6cbcbba690c9",
+      "bytes": 29946,
+      "width": 288,
+      "height": 288
     }
   ]
 }

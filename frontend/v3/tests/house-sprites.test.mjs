@@ -29,6 +29,12 @@ const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest(
 const HOUSE_SRC = 'assets/generated/town/batches/b1';
 const HOUSE_DST = 'frontend/v3/assets/town/houses';
 
+// GUL-2831: run the project's own Python. A `uv sync` checkout has .venv/bin/python; CI and
+// the docker image have neither uv nor a venv, so fall back to the system python3. The
+// publisher is stdlib-only, so either interpreter works.
+const VENV_PYTHON = join(repoRoot, '.venv/bin/python');
+const PYTHON = existsSync(VENV_PYTHON) ? VENV_PYTHON : 'python3';
+
 // the body of a top-level `function <name>(...) { ... }`, up to the closing brace in column 0
 function functionBody(text, name) {
   const start = text.indexOf(`function ${name}(`);
@@ -146,11 +152,11 @@ test('W1 AC-2: published house sprites', async () => {
   // the publisher agrees with what is on disk
   let out;
   try {
-    out = execFileSync('uv', ['run', 'python', 'scripts/v3/publish_town_art.py', '--check'],
+    out = execFileSync(PYTHON, ['scripts/v3/publish_town_art.py', '--check'],
       { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (err) {
     const said = `${err.stdout || ''}${err.stderr || ''}`.trim();
-    assert.fail(`uv run python scripts/v3/publish_town_art.py --check exited ${err.status}`
+    assert.fail(`${PYTHON} scripts/v3/publish_town_art.py --check exited ${err.status}`
       + (said ? `:\n${said}` : ''));
   }
   assert.ok(out.includes('OK:'), `publish_town_art.py --check says OK, said: ${out.trim()}`);

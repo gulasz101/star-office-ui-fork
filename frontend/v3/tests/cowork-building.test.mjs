@@ -241,6 +241,8 @@ test('W2 AC-2: published cowork and furniture', async () => {
       name,
       folder: 'cowork',
       file: `assets/town/${published}`,
+      // the path is built from TOWN_ASSETS, not from the index entry it is checked against
+      path: publishedPath,
       source: `${B2_SRC}/${source}`,
       width,
       height,
@@ -261,7 +263,16 @@ test('W2 AC-2: published cowork and furniture', async () => {
     assert.equal(size.width, width,
       `${published} is ${width} px wide for its ${w} x ${h} map spot`);
     assert.ok(size.height > 0, `${published} has a height`);
-    entries.push({ name, folder: 'furniture', file: `assets/town/furniture/${name}.png`, source, width: size.width, height: size.height });
+    entries.push({
+      name,
+      folder: 'furniture',
+      file: `assets/town/furniture/${name}.png`,
+      // same: our own published path, never the index's `file` string
+      path: join(repoRoot, published),
+      source,
+      width: size.width,
+      height: size.height,
+    });
   }
 
   const indexPath = join(repoRoot, TOWN_ASSETS, 'index.json');
@@ -281,11 +292,11 @@ test('W2 AC-2: published cowork and furniture', async () => {
     assert.equal(listed.kind, entry.folder, `index.json kind for ${entry.folder}/${entry.name}`);
     assert.equal(listed.file, entry.file, `index.json file for ${entry.folder}/${entry.name}`);
     assert.equal(listed.source, entry.source, `index.json source for ${entry.folder}/${entry.name}`);
-    assert.equal(listed.sha256, sha256(join(repoRoot, entry.file)),
+    assert.equal(listed.sha256, sha256(entry.path),
       `index.json sha256 for ${entry.folder}/${entry.name}`);
     assert.equal(listed.width, entry.width, `index.json width for ${entry.folder}/${entry.name}`);
     assert.equal(listed.height, entry.height, `index.json height for ${entry.folder}/${entry.name}`);
-    assert.equal(listed.bytes, statSync(join(repoRoot, entry.file)).size,
+    assert.equal(listed.bytes, statSync(entry.path).size,
       `index.json bytes for ${entry.folder}/${entry.name}`);
   }
 

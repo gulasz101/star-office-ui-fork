@@ -146,11 +146,11 @@ test('W1 AC-2: published house sprites', async () => {
   // the publisher agrees with what is on disk
   let out;
   try {
-    out = execFileSync('uv', ['run', 'python', 'scripts/v3/publish_town_art.py', '--check'],
+    out = execFileSync('python3', ['scripts/v3/publish_town_art.py', '--check'],
       { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (err) {
     const said = `${err.stdout || ''}${err.stderr || ''}`.trim();
-    assert.fail(`uv run python scripts/v3/publish_town_art.py --check exited ${err.status}`
+    assert.fail(`python3 scripts/v3/publish_town_art.py --check exited ${err.status}`
       + (said ? `:\n${said}` : ''));
   }
   assert.ok(out.includes('OK:'), `publish_town_art.py --check says OK, said: ${out.trim()}`);

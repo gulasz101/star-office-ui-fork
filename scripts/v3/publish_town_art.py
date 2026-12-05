@@ -10,6 +10,11 @@ GUL-2759 (W1): the 11 B1 house sprites are published too, one per `HOUSE_KINDS` 
 `assets/generated/town/batches/b1/<kind>_v1.png` to `frontend/v3/assets/town/houses/<kind>.png`
 (byte for byte, with its `.manifest.json`; the `.raw.png` files stay behind).
 
+GUL-2819 (W2): the B2 batch's cowork shell (`cowork_v1.png`), its desk (`cowork_desk_v1.png`)
+and the 29 standing furniture pieces (`<name>_v1.png`, the room maps' furniture minus the rugs)
+go to `frontend/v3/assets/town/cowork/` and `frontend/v3/assets/town/furniture/`. The 7 town
+props and the `.raw.png` files of that batch are not published here.
+
 The copy is byte-identical; `--check` writes nothing and exits 1 on any missing or changed
 file, so the gate can prove the served set still matches the generated one. `index.json` holds
 only what both sides derive from the files (sha256, byte size, pixel size), so it does not
@@ -35,6 +40,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SRC = os.path.join(REPO, "assets", "generated", "town", "set1")
 HOUSE_SRC = os.path.join(REPO, "assets", "generated", "town", "batches", "b1")
+COWORK_SRC = os.path.join(REPO, "assets", "generated", "town", "batches", "b2")
 DST = os.path.join(REPO, "frontend", "v3", "assets", "town")
 KINDS = ("tiles", "props")
 # the 11 house kinds, in HOUSE_KINDS order (frontend/v3/src/town.js:21)
@@ -42,7 +48,20 @@ HOUSE_KINDS = (
     "manor", "mystery", "ops", "workshop", "watchtower",
     "library", "writer", "career", "atelier", "sandstone", "cottage",
 )
-KIND_OF_FOLDER = {"tiles": "tile", "props": "prop", "houses": "house"}
+# GUL-2819 (W2): the B2 cowork pictures, published as they are named in the renderer
+COWORK_NAMES = ("cowork", "cowork_desk")
+# the 29 standing furniture names of the room maps, alphabetical (rug_blue is a rug: it stays
+# part of the floor, and the 7 town props are not room furniture)
+FURNITURE_NAMES = (
+    "armchair", "bed", "book_piles", "cat_basket", "cauldron", "cork_board", "couch",
+    "easel", "ironing_board", "knitting_chair", "lectern", "logbook_desk", "monitors",
+    "old_map", "piano", "plant_a", "potted_palms", "scroll_table", "shelf",
+    "sketch_table", "soldering_bench", "stove", "table_2chairs", "telescope_window", "tv",
+    "typewriter_desk", "window_seat", "workbench", "writing_desk",
+)
+KIND_OF_FOLDER = {
+    "tiles": "tile", "props": "prop", "houses": "house", "cowork": "cowork", "furniture": "furniture",
+}
 # GUL-2424 generated a `*_v2.png` rework of the set 1 tiles and props into SRC but never adopted
 # it: the served tree and index.json still hold the v1 files. Adopting the rework replaces every
 # served tile, which is that order's change, not a publisher side effect — so skip a source whose
@@ -82,6 +101,23 @@ def pairs():
         manifest = f"{name}.manifest.json"
         if os.path.exists(os.path.join(HOUSE_SRC, manifest)):
             out.append((f"{house_base}/{manifest}", f"houses/{kind}.png.manifest.json"))
+    b2_base = os.path.relpath(COWORK_SRC, REPO).replace(os.sep, "/")
+    for name in COWORK_NAMES:
+        source = f"{name}_v1.png"
+        if not os.path.exists(os.path.join(COWORK_SRC, source)):
+            continue
+        out.append((f"{b2_base}/{source}", f"cowork/{name}.png"))
+        manifest = f"{source}.manifest.json"
+        if os.path.exists(os.path.join(COWORK_SRC, manifest)):
+            out.append((f"{b2_base}/{manifest}", f"cowork/{name}.png.manifest.json"))
+    for name in FURNITURE_NAMES:
+        source = f"{name}_v1.png"
+        if not os.path.exists(os.path.join(COWORK_SRC, source)):
+            continue
+        out.append((f"{b2_base}/{source}", f"furniture/{name}.png"))
+        manifest = f"{source}.manifest.json"
+        if os.path.exists(os.path.join(COWORK_SRC, manifest)):
+            out.append((f"{b2_base}/{manifest}", f"furniture/{name}.png.manifest.json"))
     return out
 
 
@@ -130,8 +166,8 @@ def main() -> int:
         "pack": "town-set1",
         "set": "town",
         "issue": "GUL-2336",
-        "consumer": "frontend/v3/src/town-view.js (ground tiles, props, fountain sheet)",
-        "generated_from": "assets/generated/town/set1",
+        "consumer": "frontend/v3/src/town-view.js (ground tiles, props, fountain sheet, houses, cowork and room furniture)",
+        "generated_from": "assets/generated/town/set1 (tiles, props), batches/b1 (houses), batches/b2 (cowork, furniture)",
         "model": "black-forest-labs/FLUX.2-klein-4B",
         "view": "top-down 3/4",
         "tile_px": [32, 32],

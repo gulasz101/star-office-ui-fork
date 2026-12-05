@@ -1,6 +1,6 @@
 import { COLORS, TILE } from './config.js';
 import { Building } from './building.js';
-import { Town, TOWN_ART, townTileKey, townPropKey, townHouseKey } from './town-view.js';
+import { Town, TOWN_ART, townTileKey, townPropKey, townHouseKey, townCoworkKey, townFurnitureKey } from './town-view.js';
 import { FeedState } from './feed.js';
 import { CameraRig } from './camera.js';
 import { loaderProgress, loaderDone } from './loader.js';
@@ -67,6 +67,10 @@ class OfficeScene extends Phaser.Scene {
         for (const [name, path] of TOWN_ART.props) this.load.image(townPropKey(name), path);
         // the 11 B1 house sprites (GUL-2759, W1): one picture per house kind, keyed by townHouseKey
         for (const [kind, path] of TOWN_ART.houses) this.load.image(townHouseKey(kind), path);
+        // GUL-2819 (W2): the B2 cowork shell and its desk, and one sprite per standing furniture
+        // piece of the room maps; a file that is missing falls back to today's blocks and props
+        for (const [name, path] of TOWN_ART.cowork) this.load.image(townCoworkKey(name), path);
+        for (const [name, path] of TOWN_ART.furniture) this.load.image(townFurnitureKey(name), path);
         // GUL-2338: one interior map per house kind; the town view reads these as
         // `interior-<kind>` to fade roofs, follow the home life and play ambient loops
         for (const kind of HOME_KINDS) this.load.tilemapTiledJSON(`interior-${kind}`, `maps/interiors/${kind}.json`);

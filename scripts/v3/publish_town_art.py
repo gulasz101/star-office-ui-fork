@@ -6,6 +6,10 @@ is the record (a PNG and its `.manifest.json` next to it), and the browser can o
 the Flask app serves out of `frontend/`, so this copies every tile and prop into
 `frontend/v3/assets/town/{tiles,props}/` and writes `frontend/v3/assets/town/index.json`.
 
+GUL-2759 (W1): the 11 B1 house sprites are published too, one per `HOUSE_KINDS` kind, from
+`assets/generated/town/batches/b1/<kind>_v1.png` to `frontend/v3/assets/town/houses/<kind>.png`
+(byte for byte, with its `.manifest.json`; the `.raw.png` files stay behind).
+
 The copy is byte-identical; `--check` writes nothing and exits 1 on any missing or changed
 file, so the gate can prove the served set still matches the generated one. `index.json` holds
 only what both sides derive from the files (sha256, byte size, pixel size), so it does not
@@ -23,14 +27,27 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SRC = os.path.join(REPO, "assets", "generated", "town", "set1")
+HOUSE_SRC = os.path.join(REPO, "assets", "generated", "town", "batches", "b1")
 DST = os.path.join(REPO, "frontend", "v3", "assets", "town")
 KINDS = ("tiles", "props")
+# the 11 house kinds, in HOUSE_KINDS order (frontend/v3/src/town.js:21)
+HOUSE_KINDS = (
+    "manor", "mystery", "ops", "workshop", "watchtower",
+    "library", "writer", "career", "atelier", "sandstone", "cottage",
+)
+KIND_OF_FOLDER = {"tiles": "tile", "props": "prop", "houses": "house"}
+# GUL-2424 generated a `*_v2.png` rework of the set 1 tiles and props into SRC but never adopted
+# it: the served tree and index.json still hold the v1 files. Adopting the rework replaces every
+# served tile, which is that order's change, not a publisher side effect — so skip a source whose
+# name carries a `_v2` or later version suffix until it is adopted here.
+UNADOPTED = re.compile(r"_v[2-9]\d*(?:\.png)?(?:\.manifest\.json)?$")
 
 
 def sha256(path: str) -> str:
@@ -42,19 +59,29 @@ def sha256(path: str) -> str:
 
 
 def pairs():
-    """(source, destination) relative paths, for every PNG and its manifest."""
+    """(source, destination) repo-relative paths, for every PNG and its manifest."""
     out = []
+    base = os.path.relpath(SRC, REPO).replace(os.sep, "/")
     for kind in KINDS:
         folder = os.path.join(SRC, kind)
         if not os.path.isdir(folder):
             continue
         for name in sorted(os.listdir(folder)):
-            if not name.endswith(".png"):
+            if not name.endswith(".png") or UNADOPTED.search(name):
                 continue
-            out.append((f"{kind}/{name}", f"{kind}/{name}"))
+            out.append((f"{base}/{kind}/{name}", f"{kind}/{name}"))
             manifest = f"{name}.manifest.json"
             if os.path.exists(os.path.join(folder, manifest)):
-                out.append((f"{kind}/{manifest}", f"{kind}/{manifest}"))
+                out.append((f"{base}/{kind}/{manifest}", f"{kind}/{manifest}"))
+    house_base = os.path.relpath(HOUSE_SRC, REPO).replace(os.sep, "/")
+    for kind in HOUSE_KINDS:
+        name = f"{kind}_v1.png"
+        if not os.path.exists(os.path.join(HOUSE_SRC, name)):
+            continue
+        out.append((f"{house_base}/{name}", f"houses/{kind}.png"))
+        manifest = f"{name}.manifest.json"
+        if os.path.exists(os.path.join(HOUSE_SRC, manifest)):
+            out.append((f"{house_base}/{manifest}", f"houses/{kind}.png.manifest.json"))
     return out
 
 
@@ -72,7 +99,7 @@ def main() -> int:
     entries = []
     mismatches = []
     for src_rel, dst_rel in pairs():
-        src = os.path.join(SRC, src_rel)
+        src = os.path.join(REPO, src_rel)
         dst = os.path.join(DST, dst_rel)
         if not args.check:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -85,13 +112,14 @@ def main() -> int:
         if not src_rel.endswith(".png"):
             continue
         width, height = Image.open(src).size
-        kind, name = src_rel.split("/", 1)
+        folder = dst_rel.split("/", 1)[0]
+        name = dst_rel.rsplit("/", 1)[-1][:-4]
         entries.append({
-            "name": name[:-4],
-            "kind": kind[:-1],  # tiles -> tile, props -> prop
-            "folder": kind,
+            "name": name,
+            "kind": KIND_OF_FOLDER[folder],
+            "folder": folder,
             "file": f"assets/town/{dst_rel}",
-            "source": f"assets/generated/town/set1/{src_rel}",
+            "source": src_rel,
             "sha256": sha256(src),
             "bytes": os.path.getsize(src),
             "width": width,

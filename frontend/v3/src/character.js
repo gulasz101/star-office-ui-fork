@@ -2,8 +2,9 @@
 // faces where it's going, sits down on seats, plays the activity animation and shows a
 // speech bubble. Targets can change mid-walk: the new path starts from the next tile, so
 // it never teleports and never cuts through props.
-import { CHAR_H } from './config.js';
+import { CHAR_H, CHAR_W } from './config.js';
 import { FACINGS, FRAME, SHEET_COLS } from './placeholders.js';
+import { SIT_POSE } from './town-life.js';
 // one projection for the town (GUL-2690): tile in, world px out, feet on the diamond
 import { ISO_H, footAnchor, project } from './iso.js';
 
@@ -47,6 +48,7 @@ export class AgentCharacter {
     this.tile = { x: start.tx, y: start.ty };
     this.facing = 'down';
     this.seated = null; // seat direction while sitting
+    this.sitting = false; // seated at a desk (GUL-2876): dropped and cropped, not hopped
     this.target = null; // { zone, activity, bubble }
     this.walking = false;
     this.state = { zone: null, activity: 'arriving', bubble: '' };
@@ -138,6 +140,13 @@ export class AgentCharacter {
     if (!this.target) return;
     const z = this.office.zones[this.target.zone];
 
+    // GUL-2876: a desk-sitting agent is back on its feet before it plans or takes a step,
+    // unless it stays at that same desk seat
+    if (this.sitting) {
+      if (this._arrived() && z.sit) return this._settle(z);
+      return this._sit(false, () => this._advance());
+    }
+
     if (this.seated && !(this._arrived() && z.seat === this.seated)) {
       return this._hop(this.seated, true, () => this._advance());
     }
@@ -184,12 +193,43 @@ export class AgentCharacter {
     });
   }
 
+  // sit at a desk (GUL-2876): the sprite drops a little and its legs are cropped away;
+  // standing up is a move of its own, so no step is taken with the legs still hidden
+  _sit(on, done) {
+    const p = this._feet(this.tile.x, this.tile.y);
+    this.sitting = on;
+    this.seated = on ? 'sit' : null;
+    if (on) {
+      // 'sit' is a pose flag for _sync's sorting and never matches a room's seat direction,
+      // so the corridor rooms keep their own _hop seating
+      this.seatDepth = p.y + 3;
+      this.sprite.setPosition(p.x, p.y + SIT_POSE.dropPx);
+      this.sprite.setCrop(0, 0, CHAR_W, CHAR_H - SIT_POSE.cropPx);
+      if (done) done();
+      return;
+    }
+    this.walking = true;
+    this.scene.tweens.add({
+      targets: this.sprite, x: p.x, y: p.y, duration: 140, ease: 'Quad.easeOut',
+      onComplete: () => {
+        // a crop of the whole frame is no crop at all (Phaser: setCrop() with no arguments
+        // resets it, but a full-frame rectangle renders the same and reads back as one)
+        this.sprite.setCrop(0, 0, CHAR_W, CHAR_H);
+        this.walking = false;
+        if (done) done();
+      },
+    });
+  }
+
   _settle(z) {
     const t = this.target;
     if (z) this.facing = z.face || this.facing;
     const finish = () => {
       this.state = { zone: t.zone, activity: t.activity, bubble: t.bubble };
       this._play(ACTIVITY_ANIM[t.activity] || 'idle');
+      // GUL-2876: the seated pose comes after the activity animation, so the character
+      // faces its desk the moment it sits down
+      if (z && z.sit && !this.sitting) this._sit(true);
       this.zzz.setVisible(t.activity === 'sleeping');
       this._drawBubble();
     };

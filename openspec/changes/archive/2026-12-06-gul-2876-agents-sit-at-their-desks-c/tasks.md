@@ -1,0 +1,3 @@
+- [x] Mark the town work zone as seated, facing its desk
+- [x] Sit on arrival at a seated zone, stand up before the first step away
+- [x] Tests C AC-1 and C AC-2

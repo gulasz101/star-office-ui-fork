@@ -18,6 +18,12 @@ export const SHARED_SPOTS = {
 const absolute = (cowork, rel) => ({ tx: cowork.x + rel.tx, ty: cowork.y + rel.ty });
 
 /**
+ * The seated pose (GUL-2876), shared by the renderer and the tests: a character at its desk
+ * is drawn 4 px lower and the bottom 10 px of its 48 px frame (the legs) are hidden.
+ */
+export const SIT_POSE = { dropPx: 4, cropPx: 10 };
+
+/**
  * The seven zones of resident `index`, in absolute town tiles: its door (entry, rest), its
  * desk seat (work) and one standing tile of each shared spot. A plot and a desk never move
  * once they exist (town.js), so this only depends on the layout it is given.
@@ -33,7 +39,7 @@ export function townZones(layout, index) {
   return {
     entry: { tx: plot.door.tx, ty: plot.door.ty },
     rest: { tx: plot.door.tx, ty: plot.door.ty },
-    work: { tx: desk.seat.tx, ty: desk.seat.ty },
+    work: { tx: desk.seat.tx, ty: desk.seat.ty, face: desk.ty < desk.seat.ty ? 'up' : 'down', sit: true },
     wait: zone('wait'),
     ops: zone('ops'),
     build: zone('build'),

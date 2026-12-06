@@ -346,12 +346,14 @@ function placeholder(scene, key, name) {
 }
 
 // Furniture drawn where set 1 has no prop yet: one desk, and the four shared spots.
+// Phaser 4's Graphics.fillStyle() takes an integer RGB value, not a CSS string: a string
+// fills black. These are numbers on purpose (GUL-2885).
 const FURNITURE = {
-  desk: ['#7a5230', '#c9a24f', '#2a2f3a'],
-  coffee: ['#8a5a3a', '#d8b98a', '#f0c0a0'],
-  rack: ['#232c38', '#8fa3b8', '#4fe0b8'],
-  bay: ['#3c2a1a', '#e0a04a', '#f0dfae'],
-  books: ['#4a3b63', '#c7b0e0', '#e8cf9a'],
+  desk: [0x7a5230, 0xc9a24f, 0x2a2f3a],
+  coffee: [0x8a5a3a, 0xd8b98a, 0xf0c0a0],
+  rack: [0x232c38, 0x8fa3b8, 0x4fe0b8],
+  bay: [0x3c2a1a, 0xe0a04a, 0xf0dfae],
+  books: [0x4a3b63, 0xc7b0e0, 0xe8cf9a],
 };
 
 // The lantern-lit plank fence around every lot, drawn flat in the ground. Every plot's

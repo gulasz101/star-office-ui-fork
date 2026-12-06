@@ -94,6 +94,23 @@ export function coworkPlacement(cowork) {
   return { x: anchor.x, y: anchor.y, depth: project(cowork.x, cowork.y).y - 1 };
 }
 
+/**
+ * The chair a desk sprite is drawn as (GUL-2884): the published `cowork_desk` picture is a seat
+ * seen from behind, so it is mirrored and stands on the seat, not on the desk. `dx`/`dy` are px
+ * from the desk tile's foot point — 8 left and 6 down puts its foot on the seat tile's feet line
+ * for every desk whose seat is below it.
+ */
+export const DESK_CHAIR = { flipX: true, dx: -8, dy: 6 };
+
+/**
+ * Where the chair of one layout desk is drawn: the desk tile's foot point moved by DESK_CHAIR,
+ * with the flip it carries. Draw it with origin (0.5, 1) there, so the agent sits on it.
+ */
+export function coworkDeskPlacement(desk) {
+  const foot = footAnchor({ x: desk.tx, y: desk.ty, w: 1, h: 1 });
+  return { x: foot.x + DESK_CHAIR.dx, y: foot.y + DESK_CHAIR.dy, flipX: DESK_CHAIR.flipX };
+}
+
 const widthOf = (r) => r.w ?? r.width;
 const heightOf = (r) => r.h ?? r.height;
 
@@ -1090,8 +1107,9 @@ export class Town {
     this.updateRoofs();
   }
 
-  // the cowork: the generated shell, a desk sprite per layout desk, and the four shared spots
-  // town-life.js names. Without the shell it is today's cowork: desk blocks only (GUL-2870).
+  // the cowork: the generated shell, the chair of every layout desk, and the four shared spots
+  // town-life.js names. Without the shell it is today's cowork: desk blocks only (GUL-2870,
+  // GUL-2884).
   drawCowork() {
     const scene = this.scene;
     const art = coworkArtKeys((key) => scene.textures.exists(key));
@@ -1101,10 +1119,17 @@ export class Town {
         .setOrigin(0, 1).setDepth(placement.depth);
       this.shell.push(img);
     }
-    const desk = art.desk ?? furnitureTexture(scene, 'desk');
     for (const d of this.layout.desks) {
-      const a = footAnchor({ x: d.tx, y: d.ty, w: 1, h: 1 });
-      const img = scene.add.image(a.x, a.y, desk).setOrigin(0.5, 1).setDepth(a.y);
+      if (art.desk === null) {
+        const a = footAnchor({ x: d.tx, y: d.ty, w: 1, h: 1 });
+        const block = furnitureTexture(scene, 'desk');
+        const img = scene.add.image(a.x, a.y, block).setOrigin(0.5, 1).setDepth(a.y);
+        this.shell.push(img);
+        continue;
+      }
+      const at = coworkDeskPlacement(d);
+      const img = scene.add.image(at.x, at.y, art.desk).setOrigin(0.5, 1).setDepth(at.y);
+      if (at.flipX) img.setFlipX(at.flipX);
       this.shell.push(img);
     }
     const spots = [

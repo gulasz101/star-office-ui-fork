@@ -1,0 +1,5 @@
+- [x] Publish the B2 cowork, cowork desk and 29 furniture sprites to frontend/v3/assets/town/
+- [x] Load them in main.js preload
+- [x] Draw the cowork shell and desks from the sprites, today's blocks when art is off
+- [x] Draw standing room furniture from the sprites, today's props as the fallback
+- [x] Tests W2 AC-1 and AC-2

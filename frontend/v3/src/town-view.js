@@ -21,15 +21,55 @@ import { AgentCharacter } from './character.js';
 import { ensureCharacterSheet } from './placeholders.js';
 import { Helpers } from './helpers.js';
 
+/** The 29 standing furniture names of the room maps, alphabetical; rugs stay on the floor. */
+export const FURNITURE_ART_NAMES = [
+  'armchair', 'bed', 'book_piles', 'cat_basket', 'cauldron', 'cork_board', 'couch',
+  'easel', 'ironing_board', 'knitting_chair', 'lectern', 'logbook_desk', 'monitors',
+  'old_map', 'piano', 'plant_a', 'potted_palms', 'scroll_table', 'shelf', 'sketch_table',
+  'soldering_bench', 'stove', 'table_2chairs', 'telescope_window', 'tv', 'typewriter_desk',
+  'window_seat', 'workbench', 'writing_desk',
+];
+
 /** Asset paths the scene's preload() needs; the same names town-view draws with. */
 export const TOWN_ART = {
   tiles: TOWN_TILE_NAMES.map((name) => [name, `assets/town/tiles/${name}.png`]),
   props: TOWN_PROP_NAMES.map((name) => [name, `assets/town/props/${name}.png`]),
   houses: HOUSE_KINDS.map((kind) => [kind, `assets/town/houses/${kind}.png`]),
+  cowork: [
+    ['cowork', 'assets/town/cowork/cowork.png'],
+    ['cowork_desk', 'assets/town/cowork/cowork_desk.png'],
+  ],
+  furniture: FURNITURE_ART_NAMES.map((name) => [name, `assets/town/furniture/${name}.png`]),
 };
 export const townTileKey = (name) => `town-tile-${name}`;
 export const townPropKey = (name) => `town-prop-${name}`;
 export const townHouseKey = (kind) => `town-house-art-${kind}`;
+export const townCoworkKey = (name) => `town-cowork-art-${name}`;
+export const townFurnitureKey = (name) => `town-furniture-art-${name}`;
+
+/**
+ * The cowork pictures to draw with: the shell and its desk sprite, each `null` when it did not
+ * load. No shell means no desk sprite either, so a half-loaded set keeps today's cowork.
+ */
+export function coworkArtKeys(has) {
+  const shell = has(townCoworkKey('cowork')) ? townCoworkKey('cowork') : null;
+  const desk = shell !== null && has(townCoworkKey('cowork_desk')) ? townCoworkKey('cowork_desk') : null;
+  return { shell, desk };
+}
+
+/** The picture for one standing room prop: its generated sprite, today's prop, else `null`. */
+export function roomPropKey(name, has) {
+  const sprite = townFurnitureKey(name);
+  if (has(sprite)) return sprite;
+  const old = `interior-prop-${name}`;
+  return has(old) ? old : null;
+}
+
+/** Where the cowork shell stands: the left edge and bottom corner of its box, behind its desks. */
+export function coworkPlacement(cowork) {
+  const anchor = houseAnchor(cowork);
+  return { x: anchor.x, y: anchor.y, depth: project(cowork.x, cowork.y).y - 1 };
+}
 
 /**
  * The picture to draw a house with: its kind's sprite when it loaded, else the cottage sprite,
@@ -943,8 +983,8 @@ export class Town {
       this.shell.push(floor);
       images.push(floor);
       for (const prop of objectsOf(interior, 'furniture')) {
-        const key = `interior-prop-${prop.name}`;
-        if (!scene.textures.exists(key)) continue;
+        const key = roomPropKey(prop.name, (k) => scene.textures.exists(k));
+        if (key === null) continue;
         if (isFloorProp(prop.name)) continue; // baked into the floor, so it lies flat
         const tx = Number(prop.tx);
         const ty = Number(prop.ty);
@@ -1036,10 +1076,17 @@ export class Town {
     this.updateRoofs();
   }
 
-  // the cowork: desks with a seat under each, and the four shared spots town-life.js names
+  // the cowork: its shell and desks, and the four shared spots town-life.js names
   drawCowork() {
     const scene = this.scene;
-    const desk = furnitureTexture(scene, 'desk');
+    const art = coworkArtKeys((key) => scene.textures.exists(key));
+    if (art.shell !== null) {
+      const placement = coworkPlacement(this.layout.cowork);
+      const shell = scene.add.image(placement.x, placement.y, art.shell)
+        .setOrigin(0, 1).setDepth(placement.depth);
+      this.shell.push(shell);
+    }
+    const desk = art.desk === null ? furnitureTexture(scene, 'desk') : art.desk;
     for (const d of this.layout.desks) {
       const a = footAnchor({ x: d.tx, y: d.ty, w: 1, h: 1 });
       const img = scene.add.image(a.x, a.y, desk).setOrigin(0.5, 1).setDepth(a.y);

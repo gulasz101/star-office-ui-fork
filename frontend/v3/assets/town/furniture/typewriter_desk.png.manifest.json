@@ -1,0 +1,17 @@
+{
+  "kind": "typewriter_desk",
+  "variant": 1,
+  "backend": "gemini",
+  "model": "gemini-3.1-flash-image",
+  "prompt": "A pixel-art piece of home furniture: a writing desk with a mechanical typewriter and a stack of paper. Strict geometry, isometric camera: draw a 2:1 ISOMETRIC pixel-art view, as in a classic isometric strategy or town-building game. The ground footprint is a diamond: its edges run at about 26.6 degrees, two pixels across for every pixel up, its left and right corners lie on one horizontal line and its front corner points straight down at the viewer. Two walls are visible, the left front wall and the right front wall, meeting at a vertical front corner edge. Every vertical edge stays perfectly vertical. There is no perspective: parallel edges stay parallel and nothing shrinks with distance. Light comes from the top left, so the left front wall is lit and the right front wall is in soft shade. This is NOT a top-down view, NOT a straight-on front view and NOT a side view. Draw exactly ONE object, standing alone and centred, seen from the same isometric camera: its top and both front faces are visible, its base is a diamond, and no floor tile, grass patch or ground plane is drawn under it. Crisp 1-pixel dark outlines, flat cel shading with at most two shades per material, hard-edged pixels, no antialiasing, no blur, no gradients, no dithering, no drop shadow, light coming from the top-left, warm muted palette of ochre, cream, weathered grey and deep indigo with muted sage-green accents. The subject sits DIRECTLY on a plain flat pure white background that fills the whole frame: the white goes right up to the silhouette, with no ground patch, grass, base, platform, pavement, contact shadow or drop shadow under it. Absolutely no text, no letters, no numbers, no signage, no label, no logo, no watermark.",
+  "seed": 2800,
+  "size": [
+    48,
+    56
+  ],
+  "raw": "typewriter_desk_v1.raw.png",
+  "png": "typewriter_desk_v1.png",
+  "palette": "office-01 set 1 (scripts/v3/gen_office01_art.py PALETTE, 32 colours)",
+  "created_at": "2026-12-04T23:33:21.805564+00:00",
+  "faults": []
+}

@@ -10,6 +10,12 @@ GUL-2759 (W1): the 11 B1 house sprites are published too, one per `HOUSE_KINDS` 
 `assets/generated/town/batches/b1/<kind>_v1.png` to `frontend/v3/assets/town/houses/<kind>.png`
 (byte for byte, with its `.manifest.json`; the `.raw.png` files stay behind).
 
+GUL-2870 (W2): the B2 cowork art and the 29 standing furniture pieces are published from
+`assets/generated/town/batches/b2/` to `frontend/v3/assets/town/{cowork,furniture}/`:
+`cowork_v1.png` -> `cowork/cowork.png`, `cowork_desk_v1.png` -> `cowork/cowork_desk.png`, and
+`<name>_v1.png` -> `furniture/<name>.png` for every name of `FURNITURE_ART_NAMES`. The rugs
+(`rug_blue`), the 7 town props and the `.raw.png` files are not published.
+
 The copy is byte-identical; `--check` writes nothing and exits 1 on any missing or changed
 file, so the gate can prove the served set still matches the generated one. `index.json` holds
 only what both sides derive from the files (sha256, byte size, pixel size), so it does not
@@ -35,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SRC = os.path.join(REPO, "assets", "generated", "town", "set1")
 HOUSE_SRC = os.path.join(REPO, "assets", "generated", "town", "batches", "b1")
+B2_SRC = os.path.join(REPO, "assets", "generated", "town", "batches", "b2")
 DST = os.path.join(REPO, "frontend", "v3", "assets", "town")
 KINDS = ("tiles", "props")
 # the 11 house kinds, in HOUSE_KINDS order (frontend/v3/src/town.js:21)
@@ -42,7 +49,21 @@ HOUSE_KINDS = (
     "manor", "mystery", "ops", "workshop", "watchtower",
     "library", "writer", "career", "atelier", "sandstone", "cottage",
 )
-KIND_OF_FOLDER = {"tiles": "tile", "props": "prop", "houses": "house"}
+# the two cowork pictures, dest name -> B2 source file (GUL-2870)
+COWORK_ART = (("cowork", "cowork_v1.png"), ("cowork_desk", "cowork_desk_v1.png"))
+# the 29 standing furniture pieces of the room maps, in FURNITURE_ART_NAMES order (GUL-2870):
+# the generated sprite is `<name>_v1.png` and it lands in furniture/<name>.png
+FURNITURE_NAMES = (
+    "armchair", "bed", "book_piles", "cat_basket", "cauldron", "cork_board", "couch",
+    "easel", "ironing_board", "knitting_chair", "lectern", "logbook_desk", "monitors",
+    "old_map", "piano", "plant_a", "potted_palms", "scroll_table", "shelf", "sketch_table",
+    "soldering_bench", "stove", "table_2chairs", "telescope_window", "tv", "typewriter_desk",
+    "window_seat", "workbench", "writing_desk",
+)
+KIND_OF_FOLDER = {
+    "tiles": "tile", "props": "prop", "houses": "house",
+    "cowork": "cowork", "furniture": "furniture",
+}
 # GUL-2424 generated a `*_v2.png` rework of the set 1 tiles and props into SRC but never adopted
 # it: the served tree and index.json still hold the v1 files. Adopting the rework replaces every
 # served tile, which is that order's change, not a publisher side effect — so skip a source whose
@@ -82,6 +103,22 @@ def pairs():
         manifest = f"{name}.manifest.json"
         if os.path.exists(os.path.join(HOUSE_SRC, manifest)):
             out.append((f"{house_base}/{manifest}", f"houses/{kind}.png.manifest.json"))
+    b2_base = os.path.relpath(B2_SRC, REPO).replace(os.sep, "/")
+    for name, source in COWORK_ART:
+        if not os.path.exists(os.path.join(B2_SRC, source)):
+            continue
+        out.append((f"{b2_base}/{source}", f"cowork/{name}.png"))
+        manifest = f"{source}.manifest.json"
+        if os.path.exists(os.path.join(B2_SRC, manifest)):
+            out.append((f"{b2_base}/{manifest}", f"cowork/{name}.png.manifest.json"))
+    for name in FURNITURE_NAMES:
+        source = f"{name}_v1.png"
+        if not os.path.exists(os.path.join(B2_SRC, source)):
+            continue
+        out.append((f"{b2_base}/{source}", f"furniture/{name}.png"))
+        manifest = f"{source}.manifest.json"
+        if os.path.exists(os.path.join(B2_SRC, manifest)):
+            out.append((f"{b2_base}/{manifest}", f"furniture/{name}.png.manifest.json"))
     return out
 
 

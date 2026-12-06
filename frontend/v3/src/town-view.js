@@ -21,15 +21,36 @@ import { AgentCharacter } from './character.js';
 import { ensureCharacterSheet } from './placeholders.js';
 import { Helpers } from './helpers.js';
 
+/**
+ * The 29 standing furniture pieces of the room maps, alphabetical (GUL-2870, W2). The rugs are
+ * not here: `roomTexture` bakes them into the floor. Each one has a generated B2 sprite.
+ */
+export const FURNITURE_ART_NAMES = [
+  'armchair', 'bed', 'book_piles', 'cat_basket', 'cauldron', 'cork_board', 'couch', 'easel',
+  'ironing_board', 'knitting_chair', 'lectern', 'logbook_desk', 'monitors', 'old_map', 'piano',
+  'plant_a', 'potted_palms', 'scroll_table', 'shelf', 'sketch_table', 'soldering_bench', 'stove',
+  'table_2chairs', 'telescope_window', 'tv', 'typewriter_desk', 'window_seat', 'workbench',
+  'writing_desk',
+];
+
 /** Asset paths the scene's preload() needs; the same names town-view draws with. */
 export const TOWN_ART = {
   tiles: TOWN_TILE_NAMES.map((name) => [name, `assets/town/tiles/${name}.png`]),
   props: TOWN_PROP_NAMES.map((name) => [name, `assets/town/props/${name}.png`]),
   houses: HOUSE_KINDS.map((kind) => [kind, `assets/town/houses/${kind}.png`]),
+  // the 31 B2 sprites (GUL-2870, W2): the cowork shell and its desk, then the room furniture
+  cowork: [
+    ['cowork', 'assets/town/cowork/cowork.png'],
+    ['cowork_desk', 'assets/town/cowork/cowork_desk.png'],
+  ],
+  furniture: FURNITURE_ART_NAMES.map((name) => [name, `assets/town/furniture/${name}.png`]),
 };
 export const townTileKey = (name) => `town-tile-${name}`;
 export const townPropKey = (name) => `town-prop-${name}`;
 export const townHouseKey = (kind) => `town-house-art-${kind}`;
+// the generated sprites, kept apart from furnitureTexture's `town-furniture-<kind>` blocks
+export const townCoworkKey = (name) => `town-cowork-art-${name}`;
+export const townFurnitureKey = (name) => `town-furniture-art-${name}`;
 
 /**
  * The picture to draw a house with: its kind's sprite when it loaded, else the cottage sprite,
@@ -40,6 +61,37 @@ export function houseArtKey(kind, has) {
   if (has(own)) return own;
   const cottage = townHouseKey('cottage');
   return has(cottage) ? cottage : null;
+}
+
+/**
+ * The pictures of the cowork: its shell and the desk sprite (GUL-2870, W2). No shell means no
+ * desk sprite either, so both art off and a half-loaded set give today's cowork.
+ */
+export function coworkArtKeys(has) {
+  const shell = townCoworkKey('cowork');
+  if (!has(shell)) return { shell: null, desk: null };
+  const desk = townCoworkKey('cowork_desk');
+  return { shell, desk: has(desk) ? desk : null };
+}
+
+/**
+ * The picture to draw a standing room prop with: its generated sprite when it loaded, else
+ * today's room picture, else `null` so the caller draws nothing. `has` is `(key) => boolean`.
+ */
+export function roomPropKey(name, has) {
+  const art = townFurnitureKey(name);
+  if (has(art)) return art;
+  const old = `interior-prop-${name}`;
+  return has(old) ? old : null;
+}
+
+/**
+ * Where the cowork shell stands: its left edge at the left edge of the cowork rectangle's
+ * projected box, its bottom edge on the box's bottom corner, and above everything inside it.
+ */
+export function coworkPlacement(cowork) {
+  const anchor = houseAnchor(cowork);
+  return { x: anchor.x, y: anchor.y, depth: project(cowork.x, cowork.y).y - 1 };
 }
 
 const widthOf = (r) => r.w ?? r.width;
@@ -943,8 +995,8 @@ export class Town {
       this.shell.push(floor);
       images.push(floor);
       for (const prop of objectsOf(interior, 'furniture')) {
-        const key = `interior-prop-${prop.name}`;
-        if (!scene.textures.exists(key)) continue;
+        const key = roomPropKey(prop.name, (k) => scene.textures.exists(k));
+        if (key === null) continue;
         if (isFloorProp(prop.name)) continue; // baked into the floor, so it lies flat
         const tx = Number(prop.tx);
         const ty = Number(prop.ty);
@@ -1036,10 +1088,18 @@ export class Town {
     this.updateRoofs();
   }
 
-  // the cowork: desks with a seat under each, and the four shared spots town-life.js names
+  // the cowork: the generated shell, a desk sprite per layout desk, and the four shared spots
+  // town-life.js names. Without the shell it is today's cowork: desk blocks only (GUL-2870).
   drawCowork() {
     const scene = this.scene;
-    const desk = furnitureTexture(scene, 'desk');
+    const art = coworkArtKeys((key) => scene.textures.exists(key));
+    if (art.shell !== null) {
+      const placement = coworkPlacement(this.layout.cowork);
+      const img = scene.add.image(placement.x, placement.y, art.shell)
+        .setOrigin(0, 1).setDepth(placement.depth);
+      this.shell.push(img);
+    }
+    const desk = art.desk ?? furnitureTexture(scene, 'desk');
     for (const d of this.layout.desks) {
       const a = footAnchor({ x: d.tx, y: d.ty, w: 1, h: 1 });
       const img = scene.add.image(a.x, a.y, desk).setOrigin(0.5, 1).setDepth(a.y);

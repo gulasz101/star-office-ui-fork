@@ -11,7 +11,10 @@
 //   interiorGrid(interior) walkability over a map, same shape as buildTownGrid
 //   entryTile(side)     the clear tile just inside the south/north/east/west door
 //   homeTarget(...)     homeActivity(...) plus the tile of its spot in an interior
-//   roofAlpha({ focused, zoom }) 0 hides a roof (focused room or interior zoom), 1 shows it
+//   ROOM_OFFSET         every room is drawn this many tiles off the map (GUL-2954)
+//   roomTile(tx, ty)    the off-map tile a town tile's room content is drawn at
+//   insideHouse(plot, tx, ty)  true when a town tile is inside that plot's house footprint
+//   dialogZoom(box, room)  the whole-number zoom at which a room fits the dialog box
 //   loopsFor(interior, activity) the ambient loops a room plays
 
 import { HOME_KINDS, homeActivity } from './homelife.js';
@@ -21,6 +24,33 @@ export const MAP_H = 8;
 export const TILE_PX = 32;
 export const INTERIOR_ZOOM = 2;
 export const VARIANTS = 3;
+
+// GUL-2954: every room is drawn this many tiles down-right of its house, far off the map,
+// so no room is ever drawn on the town; the house dialog's own camera looks at it there.
+export const ROOM_OFFSET = 4096;
+
+/** The off-map tile where a town tile's room content is drawn. */
+export function roomTile(tx, ty) {
+  return { tx: tx + ROOM_OFFSET, ty: ty + ROOM_OFFSET };
+}
+
+/** True when town tile (tx, ty) is inside the house footprint (MAP_W x MAP_H) of `plot`. */
+export function insideHouse(plot, tx, ty) {
+  const h = plot && plot.house;
+  if (!h) return false;
+  return tx >= h.x && tx < h.x + MAP_W && ty >= h.y && ty < h.y + MAP_H;
+}
+
+/**
+ * The dialog camera's zoom: the largest whole number from 1 to INTERIOR_ZOOM at which a room
+ * picture of `room` { w, h } px fits in the box { w, h } screen px; 1 when even that does not fit.
+ */
+export function dialogZoom(box, room) {
+  for (let z = INTERIOR_ZOOM; z > 1; z--) {
+    if (room.w * z <= box.w && room.h * z <= box.h) return z;
+  }
+  return 1;
+}
 
 export const SHARED_PROPS = [
   'bed',
@@ -230,16 +260,6 @@ export function houseGrid(grid, plot, interior) {
   return { width, height, blocked };
 }
 
-/**
- * The roof opacity per plot: only the focused plot opens at normal zoom; at the interior
- * zoom every roof opens, so the whole town is a dollhouse.
- */
-export function houseAlphas({ count = 0, focusedIndex = null, zoom = 1 } = {}) {
-  const n = Number.isInteger(count) && count > 0 ? count : 0;
-  const hidden = zoom >= INTERIOR_ZOOM;
-  return Array.from({ length: n }, (_, i) => (hidden || i === focusedIndex ? 0 : 1));
-}
-
 /** The clear tile just inside one of the room's four doors; the doors never mirror. */
 export function entryTile(side) {
   const at = ENTRIES[side] || ENTRIES.south;
@@ -263,33 +283,16 @@ export function homeTarget(name, kind, instant, interior) {
 }
 
 /**
- * How much of a house roof is drawn: gone while the room is focused or the camera is at the
- * interior zoom, solid when the town is viewed from outside.
- */
-export function roofAlpha({ focused = false, zoom = 1 } = {}) {
-  if (focused) return 0;
-  return zoom >= INTERIOR_ZOOM ? 0 : 1;
-}
-
-/**
  * The alpha of a resident's window light (GUL-2562). The light is a sign on the house front,
- * so it belongs to the house: while the house is open (alpha 0) there is no front wall to
- * glow on and it is gone. A closed house keeps it — warm when the agent is home, nearly out
- * while it sleeps, dim for any other look.
+ * so it belongs to the house: a closed house keeps it — warm when the agent is home, nearly
+ * out while it sleeps, dim for any other look. `houseAlpha` 0 (a house that is not drawn)
+ * has no front wall to glow on; the town always passes 1 (GUL-2954: houses never fade).
  */
 export function windowAlpha(look, houseAlpha) {
   if (!(Number(houseAlpha) > 0)) return 0;
   if (look === 'home') return 0.85;
   if (look === 'asleep') return 0.06;
   return 0.2;
-}
-
-/**
- * Whether a plot's room may be drawn: the room shows through only while its house is open.
- * A closed house (alpha 1) hides it behind the house picture, gable gaps and all.
- */
-export function roomVisible(houseAlpha) {
-  return !(Number(houseAlpha) >= 1);
 }
 
 /**

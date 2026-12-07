@@ -1,6 +1,7 @@
 // CameraRig (SOU-196): overview of the whole Lodge, drag/keys to pan, wheel/+/- to zoom at
-// the cursor, click a room to fly to it, Esc (or a click on the focused room / the snow) to
-// go back. The building growing only re-frames the view while the user is in overview.
+// the cursor, click a desk to fly to it (a house opens its dialog instead, GUL-2954), Esc (or a
+// click on the focused room / the snow) to go back. Esc closes an open house dialog first. The
+// building growing only re-frames the view while the user is in overview.
 // Touch (SOU-299): one finger pans, two fingers pinch-zoom around their midpoint and pan.
 import { TILE } from './config.js';
 import {
@@ -67,7 +68,7 @@ export class CameraRig {
     scene.input.on('wheel', (p, _over, dx, dy) => this.wheel(p, dx, dy));
 
     const kb = scene.input.keyboard;
-    kb.on('keydown-ESC', () => this.overview());
+    kb.on('keydown-ESC', () => (this.scene.dialog && this.scene.dialog.isOpen ? this.scene.dialog.close() : this.overview()));
     kb.on('keydown-ZERO', () => this.overview());
     kb.on('keydown-F', () => this.cycle());
     for (const k of ['PLUS', 'NUMPAD_ADD']) kb.on(`keydown-${k}`, () => this.zoomStep(1));
@@ -231,6 +232,19 @@ export class CameraRig {
 
   click(p) {
     const w = this.cam.getWorldPoint(p.x, p.y);
+    // a click outside the dialog (the canvas part of it) closes it, and moves nothing else
+    if (this.scene.dialog && this.scene.dialog.isOpen) {
+      this.scene.dialog.close();
+      return;
+    }
+    // a house opens its dialog; the town camera stays where it is (GUL-2954)
+    if (typeof this.building.houseAt === 'function') {
+      const resident = this.building.houseAt(w.x, w.y);
+      if (resident) {
+        this.scene.events.emit('house-open', resident);
+        return;
+      }
+    }
     const o = this.officeAt(w.x, w.y);
     if (!o || (this.mode === 'focus' && this.focused === o)) return this.overview();
     this.focus(o);

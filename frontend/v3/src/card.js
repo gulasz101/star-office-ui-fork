@@ -38,10 +38,11 @@ function background(e) {
 }
 
 export class RoomCard {
-  // onClose: the card's close button (shown on touch screens, SOU-299) goes back to the lodge
-  constructor(onClose = () => {}) {
+  // onClose: the card's close button (shown on touch screens, SOU-299) goes back to the lodge.
+  // rootId: the element the card mounts into (GUL-2954: the house dialog uses 'house-card').
+  constructor(onClose = () => {}, rootId = 'card') {
     this.onClose = onClose;
-    this.root = document.getElementById('card');
+    this.root = document.getElementById(rootId);
     this.office = null;
     this.events = [];
     this.timer = null;

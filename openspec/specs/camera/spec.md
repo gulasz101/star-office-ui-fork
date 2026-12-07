@@ -18,13 +18,18 @@ tall. The start zoom MUST be 0.5 or a whole number, so pixel art stays crisp (`p
 - **THEN** houses and characters are readable without zooming and the zoom is a whole number
 
 ### Requirement: Pan, zoom and focus
-A person SHALL pan by drag or keys, zoom with the wheel or `+`/`-` around the cursor, click a house
-to fly to it, and press Esc or click the focused house to go back. On touch, one finger MUST pan
-and two fingers MUST pinch-zoom.
+A person SHALL pan by drag or keys, zoom with the wheel or `+`/`-` around the cursor, click a
+desk to fly to it, and click a house to open its dialog without moving the camera. Esc MUST close
+an open dialog first, and otherwise return the camera to the town view. On touch, one finger MUST
+pan and two fingers MUST pinch-zoom.
 
-#### Scenario: Leaving a focused house
-- **WHEN** a house is focused and the person presses Esc
+#### Scenario: Leaving a focused desk
+- **WHEN** a desk is focused and the person presses Esc
 - **THEN** the camera returns to the town view
+
+#### Scenario: Clicking a house
+- **WHEN** a person clicks a house
+- **THEN** its dialog opens and the camera does not move
 
 ### Requirement: Labels stay readable
 Each name label SHALL be 12 px tall on screen at every zoom (`NAMEPLATE_SCREEN_PX` in

@@ -1,0 +1,5 @@
+- [x] Draw every room and its loops at the room offset, off the map
+- [x] Keep every house picture solid and show only the open room
+- [x] House dialog: DOM box, room camera, resident mirror, RoomCard
+- [x] Click a house opens the dialog; Esc, close button or outside click closes it
+- [x] Tests DLG AC-1, DLG AC-2, DLG AC-3 and the trimmed interiors tests

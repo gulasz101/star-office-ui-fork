@@ -20,7 +20,7 @@ projected feet, and a click MUST pick the tile under the pointer through the inv
 
 #### Scenario: Clicking a house
 - **WHEN** a person clicks inside the diamond of a house's plot
-- **THEN** that house is focused
+- **THEN** that house's dialog opens
 
 ### Requirement: Ground tiles are diamonds
 Ground and room floors SHALL be the published square tiles drawn as 32 x 16 px diamonds with

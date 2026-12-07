@@ -19,7 +19,6 @@
  *   homeTarget(name, kind, instant, interior)
  *                          { id, pose, spot, tile } — homeActivity(name, kind, instant) plus
  *                          the tile of that spot in `interior`
- *   roofAlpha({ focused, zoom })  the roof's alpha: 0 hidden, 1 solid
  *   loopsFor(interior, activity)  the ambient loops to play (names, or { name, frames })
  *
  * Maps live in frontend/v3/maps/interiors/<kind>.json: orthogonal Tiled JSON, 10x8 tiles of
@@ -715,23 +714,14 @@ test('AC-5: homeTarget follows homeActivity at every quarter hour of 2026-12-01'
 });
 
 // ---------------------------------------------------------------------------
-// AC-6 — roof fade and ambient loops are data
+// AC-6 — the interior zoom and ambient loops are data
 // ---------------------------------------------------------------------------
 
-test('AC-6: roofAlpha fades the roof, INTERIOR_ZOOM is 2 and loopsFor is data-driven', async () => {
+test('AC-6: INTERIOR_ZOOM is 2 and loopsFor is data-driven', async () => {
   const mod = await loadInteriors();
   const pub = published();
 
   assert.equal(mod.INTERIOR_ZOOM, 2, `INTERIOR_ZOOM is ${JSON.stringify(mod.INTERIOR_ZOOM)}, expected 2`);
-
-  const alpha = (q) => {
-    assert.equal(typeof mod.roofAlpha, 'function', 'interiors.js does not export roofAlpha');
-    return mod.roofAlpha(q);
-  };
-  assert.equal(alpha({ focused: true, zoom: 1 }), 0, 'roofAlpha({focused:true, zoom:1}) must be 0 (the focused room shows its interior)');
-  assert.equal(alpha({ focused: false, zoom: 2 }), 0, 'roofAlpha({focused:false, zoom:2}) must be 0 (the interior zoom hides the roof)');
-  assert.equal(alpha({ focused: false, zoom: 4 }), 0, 'roofAlpha({focused:false, zoom:4}) must be 0 (zoomed in, the roof is gone)');
-  assert.equal(alpha({ focused: false, zoom: 1.5 }), 1, 'roofAlpha({focused:false, zoom:1.5}) must be 1 (from outside, the roof is solid)');
 
   assert.equal(typeof mod.loopsFor, 'function', 'interiors.js does not export loopsFor');
   const steam = new Set(['cook']);
@@ -786,7 +776,7 @@ test('AC-6: roofAlpha fades the roof, INTERIOR_ZOOM is 2 and loopsFor is data-dr
 // ---------------------------------------------------------------------------
 // ROOMS — GUL-2531: the interiors are wired into the town view.
 //
-// These four tests are the red stage of "draw the house interiors and walk the agent
+// These three tests are the red stage of "draw the house interiors and walk the agent"
 // home". They are named `ROOMS AC-n:` so the factory selects them with
 // --test-name-pattern="^ROOMS AC-n:". Unlike the AC-1..AC-6 block above (GUL-2338,
 // already green) they describe what is still missing:
@@ -800,12 +790,9 @@ test('AC-6: roofAlpha fades the roof, INTERIOR_ZOOM is 2 and loopsFor is data-dr
 //               the input grid stays untouched, the entry tile is open and townPath()
 //               reaches every spot activitiesFor(kind) uses from all four doors; every
 //               furniture w is ceil(published PNG width / 32).
-//   ROOMS AC-4  houseAlphas({ count, focusedIndex, zoom }) hides only the focused roof,
-//               or every roof at the interior zoom; town-view.js calls it.
-//
 // The module that owns a helper is not pinned by the AC except for houseGrid (which the
-// AC puts in interiors.js), so tiledData / interiorArt / houseAlphas are looked up in
-// interiors.js first and town-view.js second.
+// AC puts in interiors.js), so tiledData / interiorArt are looked up in interiors.js first
+// and town-view.js second.
 // ---------------------------------------------------------------------------
 
 const MODULE_CANDIDATES = ['../src/interiors.js', '../src/town-view.js'];
@@ -1017,52 +1004,6 @@ test('ROOMS AC-3: houseGrid opens the room and every home spot is reachable from
   }
 });
 
-test('ROOMS AC-4: houseAlphas hides the focused roof, or every roof at the interior zoom', async () => {
-  const houseAlphas = await findExport('houseAlphas');
-  assert.equal(
-    typeof houseAlphas,
-    'function',
-    'no houseAlphas(...) is exported by frontend/v3/src/interiors.js or frontend/v3/src/town-view.js',
-  );
-
-  const alpha = (q, why) => {
-    const got = houseAlphas(q);
-    assert.ok(Array.isArray(got), `houseAlphas(${JSON.stringify(q)}) returned ${JSON.stringify(got)}, expected an array of alphas`);
-    return got;
-  };
-
-  assert.deepEqual(
-    alpha({ count: 4, focusedIndex: 2, zoom: 1 }),
-    [1, 1, 0, 1],
-    'houseAlphas({count:4, focusedIndex:2, zoom:1}) must hide only the focused house',
-  );
-  assert.deepEqual(
-    alpha({ count: 4, focusedIndex: null, zoom: 1.5 }),
-    [1, 1, 1, 1],
-    'houseAlphas({count:4, focusedIndex:null, zoom:1.5}) must leave every roof solid from outside',
-  );
-  assert.deepEqual(
-    alpha({ count: 4, focusedIndex: 2, zoom: 2 }),
-    [0, 0, 0, 0],
-    'houseAlphas({count:4, focusedIndex:2, zoom:2}) must hide every roof at the interior zoom',
-  );
-  assert.deepEqual(
-    alpha({ count: 4, focusedIndex: 2, zoom: 4 }),
-    [0, 0, 0, 0],
-    'houseAlphas({count:4, focusedIndex:2, zoom:4}) must hide every roof at 4x zoom',
-  );
-  assert.deepEqual(
-    alpha({ count: 3, focusedIndex: 0, zoom: 1 }),
-    [0, 1, 1],
-    'houseAlphas({count:3, focusedIndex:0, zoom:1}) must hide the first house only',
-  );
-  assert.deepEqual(alpha({ count: 0, focusedIndex: null, zoom: 1 }), [], 'houseAlphas({count:0}) must be []');
-
-  const townView = sourceOf('town-view.js');
-  assert.ok(townView.includes('houseAlphas'), 'town-view.js does not call houseAlphas(...): every roof still gets the same alpha');
-  assert.ok(townView.includes('homeTarget'), 'town-view.js no longer calls homeTarget(...)');
-});
-
 // ---------------------------------------------------------------------------
 // LOOK — GUL-2540: fix the open-house look.
 //
@@ -1179,21 +1120,16 @@ test('LOOK AC-2: isFloorProp is true for the rugs, false for standing props, and
 });
 
 // ---------------------------------------------------------------------------
-// CLOSED AC-1 — the window light fades with the house, the room shows below 1
+// CLOSED AC-1 — the window light follows the house
 // ---------------------------------------------------------------------------
 
-test('CLOSED AC-1: windowAlpha follows the house and roomVisible opens below alpha 1', async () => {
+test('CLOSED AC-1: windowAlpha follows the house', async () => {
   const mod = await loadInteriors();
 
   assert.equal(
     typeof mod.windowAlpha,
     'function',
-    'interiors.js does not export windowAlpha(look, houseAlpha): the window light cannot fade with its house',
-  );
-  assert.equal(
-    typeof mod.roomVisible,
-    'function',
-    'interiors.js does not export roomVisible(houseAlpha): a closed house cannot hide its room',
+    'interiors.js does not export windowAlpha(look, houseAlpha): the window light cannot follow its house',
   );
 
   // A closed house (alpha 1) keeps its own window light: home is warm, asleep dark, away dim.
@@ -1210,12 +1146,4 @@ test('CLOSED AC-1: windowAlpha follows the house and roomVisible opens below alp
       `windowAlpha('${look}', 0) must be 0: an open house has no window light inside its room`,
     );
   }
-
-  assert.equal(mod.roomVisible(0), true, 'roomVisible(0) must be true: a fully open house shows its room');
-  assert.equal(
-    mod.roomVisible(0.5),
-    true,
-    'roomVisible(0.5) must be true: a half-faded roof already shows the room behind it',
-  );
-  assert.equal(mod.roomVisible(1), false, 'roomVisible(1) must be false: a closed house hides its room');
 });

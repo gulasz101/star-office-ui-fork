@@ -6,6 +6,7 @@ import { CameraRig } from './camera.js';
 import { loaderProgress, loaderDone } from './loader.js';
 import { weather, Cats, ensureWeatherTextures } from './ambience.js';
 import { RoomCard } from './card.js';
+import { HouseDialog } from './house-dialog.js';
 import { project, unproject, tileCentre } from './iso.js';
 import { Roster } from './roster.js';
 import { detectFace, agentsUrl, feedUrl, normalise } from './api.js';
@@ -129,6 +130,9 @@ class OfficeScene extends Phaser.Scene {
     this.card = new RoomCard(() => this.rig.overview());
     this.events.on('room-focus', (o) => (o ? this.card.show(o) : this.card.hide()));
     this.rig = new CameraRig(this, this.building);
+    // GUL-2954: a click on a house opens its dialog, never a camera move
+    this.dialog = new HouseDialog(this, this.building);
+    this.events.on('house-open', (o) => this.dialog.open(o));
     this.game.events.once('postrender', loaderDone); // the first drawn frame takes the loader away
     // the on-screen camera pad (SOU-299): the same moves as + − Esc F
     const pad = document.getElementById('controls');

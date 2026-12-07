@@ -13,8 +13,8 @@ import { townZones, isNight, houseLook } from './town-life.js';
 import { groundTileAt, TOWN_TILE_NAMES, swapColours } from './town-tiles.js';
 import { townDecor, TOWN_PROP_NAMES } from './town-decor.js';
 import {
-  VARIANTS, interiorVariant, houseGrid, houseAlphas, homeTarget, loopsFor, tiledData, isFloorProp,
-  windowAlpha, roomVisible,
+  VARIANTS, interiorVariant, houseGrid, homeTarget, loopsFor, tiledData, isFloorProp,
+  windowAlpha, roomTile, insideHouse,
 } from './interiors.js';
 import { layoutVariant } from './homelife.js';
 import { AgentCharacter } from './character.js';
@@ -581,7 +581,6 @@ function houseTexture(scene, kind) {
  * (drawn at its own y + 1), then the character. The window light is not in here: it stays on
  * the house front, above the house picture (GUL-2562), never inside the room.
  */
-const ROOM_FLOOR_BAND = 400;
 const ROOM_RUG_BAND = 390;
 const houseDepthOf = (plot) => footAnchor({ x: plot.x, y: plot.y, w: plot.w ?? PLOT_W, h: plot.h ?? PLOT_H }).y;
 
@@ -606,8 +605,9 @@ export class Town {
     this.grid = buildTownGrid(this.layout);
     this.ground = null;
     this.shell = []; // ground, fences, houses and props, cleared and redrawn on a rebuild
-    this.houses = new Map(); // plot index -> house picture, faded by houseAlphas()
-    this.rooms = new Map(); // plot index -> the room images (floor, furniture) hidden with it
+    this.houses = new Map(); // plot index -> house picture, always solid (GUL-2954)
+    this.rooms = new Map(); // plot index -> the room images, drawn off the map
+    this.openIndex = null; // the plot whose room the house dialog has open, if any
     this.looks = []; // one window overlay per resident
     this.idleSince = new Map();
     this.shade = scene.add.rectangle(0, 0, 1, 1, NIGHT_COLOR, 1).setOrigin(0, 0).setDepth(200000);
@@ -744,7 +744,7 @@ export class Town {
         this.lightsOn = on;
         if (!on) {
           this.look = 'asleep';
-          this.window.setAlpha(windowAlpha('asleep', self.houseAlphaOf(plot.index)));
+          this.window.setAlpha(windowAlpha('asleep', 1));
           this.window.setFillStyle(0x33507a, 1);
         }
         if (this.character) this.character.zzz.setVisible(!on);
@@ -845,7 +845,7 @@ export class Town {
       look === 'home' && loops.includes('tv_flicker') ? 0x9fd0ff : look === 'home' ? 0xffd27a : 0x33507a,
       1,
     );
-    resident.window.setAlpha(windowAlpha(look, this.houseAlphaOf(resident.plot.index)));
+    resident.window.setAlpha(windowAlpha(look, 1));
     if (changed) resident.character.zzz.setVisible(look === 'asleep');
     return look;
   }
@@ -920,8 +920,9 @@ export class Town {
       const w = objectSize(prop, 'w');
       const h = objectSize(prop, 'h');
       if (!Number.isInteger(tx) || !Number.isInteger(ty)) continue;
+      const o = roomTile(plot.house.x, plot.house.y);
       const anchor = footAnchor({
-        x: plot.house.x + tx, y: plot.house.y + ty, w, h,
+        x: o.tx + tx, y: o.ty + ty, w, h,
       });
       const sprite = scene.add.image(anchor.x, anchor.y, frames[0]).setOrigin(0.5, 1)
         .setDepth(anchor.y + 1);
@@ -955,43 +956,23 @@ export class Town {
   }
 
   /**
-   * This plot's house alpha right now: the house picture is the record (1 closed, 0 open, and
-   * anything between while it fades). The window light and the room follow it.
-   */
-  houseAlphaOf(index) {
-    const picture = this.houses && this.houses.get(index);
-    return picture ? picture.alpha : 1;
-  }
-
-  /**
-   * GUL-2338: the house front is solid from outside and gone while the room is focused or the
-   * camera is at the interior zoom (INTERIOR_ZOOM in interiors.js), so the room shows through.
-   * GUL-2562: a closed house hides its room — the floor and every furniture image of that plot
-   * are visible only while its house front is open — and the window light on the house front
-   * takes its alpha from the same number.
+   * GUL-2954: every house picture stays solid at every zoom; the only room on screen is the
+   * one the house dialog has open (this.openIndex). Every room and its ambient loops are drawn
+   * off the map (ROOM_OFFSET), so nothing shows through a house. The window light on the house
+   * front belongs to the house and keeps its alpha.
    */
   updateRoofs() {
     if (!this.houses || !this.houses.size) return;
-    const cam = this.scene.cameras && this.scene.cameras.main;
-    const rig = this.scene.rig;
-    const focused = rig && rig.mode === 'focus' && rig.focused ? rig.focused : null;
-    const zoom = cam ? cam.zoom : 1;
-    const alphas = houseAlphas({
-      count: this.houses.size,
-      focusedIndex: focused && focused.plot ? focused.plot.index : null,
-      zoom,
-    });
     for (const [index, picture] of this.houses) {
-      const alpha = alphas[index] ?? 1;
-      picture.setAlpha(alpha);
+      picture.setAlpha(1);
+      const open = index === this.openIndex;
       const room = this.rooms && this.rooms.get(index);
-      if (room) for (const img of room) img.setVisible(roomVisible(alpha));
+      if (room) for (const img of room) img.setVisible(open);
       const resident = this.residentOnPlot(index);
       if (resident) {
-        const open = roomVisible(alpha);
-        resident.window.setAlpha(windowAlpha(resident.look, alpha));
+        resident.window.setAlpha(windowAlpha(resident.look, 1));
         // the ambient loop overlays (steam, tv flicker, ...) are interior-prop-* images too:
-        // they belong to the room and are hidden with it
+        // they belong to the room and are visible with it
         if (resident.loopSprites) {
           for (const sprite of resident.loopSprites.values()) {
             if (!sprite.alwaysHidden) sprite.setVisible(open);
@@ -999,6 +980,27 @@ export class Town {
         }
       }
     }
+  }
+
+  /**
+   * GUL-2954: the resident whose house was clicked, or null. The town tile under the pointer is
+   * inside a house footprint (insideHouse) or, at worst, inside its plot; a desk is never a house.
+   */
+  houseAt(wx, wy) {
+    const t = unproject(wx, wy);
+    const tx = Math.floor(t.tx);
+    const ty = Math.floor(t.ty);
+    for (const resident of this.offices.values()) {
+      const plot = resident.plot;
+      if (!plot) continue;
+      if (insideHouse(plot, tx, ty)) return resident;
+      const x = Number.isInteger(plot.x) ? plot.x : 0;
+      const y = Number.isInteger(plot.y) ? plot.y : 0;
+      const w = plot.w ?? PLOT_W;
+      const h = plot.h ?? PLOT_H;
+      if (tx >= x && tx < x + w && ty >= y && ty < y + h) return resident;
+    }
+    return null;
   }
 
   /** The resident whose house sits on this plot index, if one has joined yet. */
@@ -1040,10 +1042,9 @@ export class Town {
   }
 
   /**
-   * The room behind every house: its floor and back wall under the house picture, then each
-   * furniture prop anchored at the bottom of its footprint so the character sorts against it.
-   * The images are kept per plot index in `this.rooms`, so updateRoofs() can hide them all
-   * while the house is closed (GUL-2562).
+   * The room behind every house, drawn off the map at ROOM_OFFSET: its floor and back wall,
+   * then each furniture prop anchored at the bottom of its footprint. The images are kept per
+   * plot index in `this.rooms`; only the room the dialog has open is visible (GUL-2954).
    */
   drawRooms() {
     const scene = this.scene;
@@ -1053,13 +1054,13 @@ export class Town {
       const interior = this.layoutInterior(agentId, plot.kind);
       if (!interior) continue;
       const variant = layoutVariant(agentId, plot.kind, VARIANTS);
-      const houseDepth = houseDepthOf(plot);
       const room = roomTexture(scene, plot.kind, variant, interior);
       const images = [];
       const local = isoBox({ x: 0, y: 0, w: interior.width, h: interior.height });
-      const corner = project(plot.house.x, plot.house.y);
+      const o = roomTile(plot.house.x, plot.house.y);
+      const corner = project(o.tx, o.ty);
       const floor = scene.add.image(corner.x + local.x, corner.y + local.y, room)
-        .setOrigin(0, 0).setDepth(houseDepth - ROOM_FLOOR_BAND);
+        .setOrigin(0, 0).setDepth(corner.y - 1);
       this.shell.push(floor);
       images.push(floor);
       for (const prop of objectsOf(interior, 'furniture')) {
@@ -1070,7 +1071,7 @@ export class Town {
         const ty = Number(prop.ty);
         if (!Number.isInteger(tx) || !Number.isInteger(ty)) continue;
         const anchor = footAnchor({
-          x: plot.house.x + tx, y: plot.house.y + ty, w: objectSize(prop, 'w'), h: objectSize(prop, 'h'),
+          x: o.tx + tx, y: o.ty + ty, w: objectSize(prop, 'w'), h: objectSize(prop, 'h'),
         });
         const img = scene.add.image(anchor.x, anchor.y, key).setOrigin(0.5, 1).setDepth(anchor.y + 1);
         this.shell.push(img);

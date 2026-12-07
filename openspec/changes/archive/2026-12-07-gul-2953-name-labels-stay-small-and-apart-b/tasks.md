@@ -1,0 +1,3 @@
+- [x] Draw each name label at 12 screen px at every zoom
+- [x] Hide a label that would overlap a label already shown
+- [x] Tests LBL AC-1, LBL AC-2 and the updated FRAME AC-3

@@ -238,7 +238,7 @@ READ_FRAMING = """
     label: label ? {
       text: label.text,
       fontSize: parseFloat(label.style.fontSize),
-      screen: parseFloat(label.style.fontSize) * cam.zoom,
+      screen: parseFloat(label.style.fontSize) * label.scaleY * cam.zoom,
       visible: label.visible && label.alpha > 0,
     } : null,
     residents: [...town.offices.keys()],

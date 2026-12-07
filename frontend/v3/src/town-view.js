@@ -184,9 +184,23 @@ export function townHit(layout, tx, ty) {
 // A margin of grass around the town, so the overview never ends on a hard edge. The camera
 // clamps to the town frame plus this much on every side (gestures.js townOverview).
 export const GRASS_MARGIN = 6;
-// GUL-2584: the resident name label is drawn in world px, so the overview zoom shrinks it too.
-// At the smallest overview zoom (0.5) 26 px still reads as 13 screen px, over the 12 px floor.
-export const NAMEPLATE_FONT_PX = 26;
+// GUL-2953: a name label is this many px tall on screen at every zoom. The text is drawn at
+// this font size and scaled by 1 / zoom, so the camera zoom cancels out and it stays crisp.
+export const NAMEPLATE_SCREEN_PX = 12;
+
+/**
+ * Which name labels to show (GUL-2953). `rects` are { x, y, w, h } boxes in one unit, in the
+ * order the agents joined the town. A label is shown unless its box overlaps the box of a label
+ * already shown; boxes that only touch at an edge do not overlap. Returns one boolean per box.
+ */
+export function labelsShown(rects) {
+  const shown = [];
+  return rects.map((r) => {
+    const hit = shown.some((s) => r.x < s.x + s.w && s.x < r.x + r.w && r.y < s.y + s.h && s.y < r.y + r.h);
+    if (!hit) shown.push(r);
+    return !hit;
+  });
+}
 const LOOK_MS = 1500; // house windows and the night shade are re-read this often
 const NIGHT_ALPHA = 0.34;
 const NIGHT_COLOR = 0x121a33;
@@ -762,7 +776,7 @@ export class Town {
       .setDepth(houseDepthOf(plot) + 1).setAlpha(0);
     // the label rides the character (updateLabels), it is not pinned to the door tile
     resident.nameplate = scene.add.text(0, 0, agentId, {
-      fontFamily: 'monospace', fontSize: `${NAMEPLATE_FONT_PX}px`, color: COLORS.label,
+      fontFamily: 'monospace', fontSize: `${NAMEPLATE_SCREEN_PX}px`, color: COLORS.label,
       stroke: COLORS.labelShadow, strokeThickness: 3,
     }).setOrigin(0.5, 0).setDepth(100000);
     resident.look = 'away';
@@ -843,9 +857,29 @@ export class Town {
     resident.nameplate.setPosition(Math.round(sprite.x), Math.round(sprite.y) + 2);
   }
 
-  /** Every label follows its character: they move every frame, the labels follow every frame. */
+  /**
+   * Every label follows its character and stays 12 screen px: the scale is 1 / camera zoom, so
+   * the camera's zoom cancels. Overlapping labels are hidden in join order, every frame.
+   */
   updateLabels() {
-    for (const resident of this.offices.values()) this.placeLabel(resident);
+    const zoom = this.scene.cameras.main.zoom;
+    const residents = [...this.offices.values()];
+    const boxes = [];
+    for (const resident of residents) {
+      this.placeLabel(resident);
+      if (resident.nameplate) resident.nameplate.setScale(1 / zoom);
+      const plate = resident.nameplate;
+      if (plate) {
+        boxes.push({
+          x: plate.x - plate.displayWidth / 2, y: plate.y,
+          w: plate.displayWidth, h: plate.displayHeight,
+        });
+      }
+    }
+    const shown = labelsShown(boxes);
+    residents.forEach((resident, i) => {
+      if (resident.nameplate) resident.nameplate.setVisible(shown[i]);
+    });
   }
 
   updateLooks() {

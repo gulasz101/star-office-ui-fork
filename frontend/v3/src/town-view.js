@@ -220,6 +220,23 @@ const LOOP_PROP = {
   cat_basket_loop: 'cat_basket',
 };
 
+/**
+ * Loops that ship a single frame (GUL-2952): the cat sleeps in its basket, so the loop draws
+ * frame 0 only and never starts a timer.
+ */
+export const STILL_LOOPS = new Set(['cat_basket_loop']);
+
+/**
+ * The published textures an ambient loop cycles through, in order: the frames `has(key)` says
+ * loaded, and only frame 0 for a still loop.
+ */
+export function loopFrameKeys(name, has) {
+  const frames = STILL_LOOPS.has(name) ? ['0'] : ['0', '1', '2'];
+  return frames
+    .map((frame) => `interior-prop-${name}_${frame}`)
+    .filter((key) => has(key));
+}
+
 const layerNamed = (map, name) => {
   const layers = Array.isArray(map && map.layers) ? map.layers : [];
   return layers.find((layer) => layer && layer.name === name) || null;
@@ -862,9 +879,7 @@ export class Town {
       if (sprites.has(name)) continue;
       const prop = objectsOf(interior, 'furniture').find((o) => o.name === LOOP_PROP[name]);
       if (!prop) continue;
-      const frames = [0, 1, 2]
-        .map((i) => `interior-prop-${name}_${i}`)
-        .filter((key) => scene.textures.exists(key));
+      const frames = loopFrameKeys(name, (key) => scene.textures.exists(key));
       if (!frames.length) continue;
       const tx = Number(prop.tx);
       const ty = Number(prop.ty);

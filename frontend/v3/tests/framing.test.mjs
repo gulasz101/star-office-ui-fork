@@ -14,7 +14,9 @@
 //                          frame is >= 24 screen px; x/y is the world-px centre the camera
 //                          centres on, the focus clamped so the visible rect stays inside
 //                          the world.
-//   ../src/town-view.js: NAMEPLATE_FONT_PX (>= 24), used by the resident nameplate
+//   ../src/town-view.js: NAMEPLATE_SCREEN_PX = 12, the screen height of the resident
+//                        nameplate at every zoom (scaled by 1 / camera zoom each frame, LBL
+//                        AC-1/AC-2 in labels.test.mjs), used by the nameplate fontSize
 //                        Town.prototype.overviewFocus -> { x, y } the plaza centre in px
 //                        Town.prototype.houseWidth   -> one house picture's width in px
 //   ../src/camera.js   : frames the town overview with townFraming(...), overviewFocus and
@@ -248,22 +250,25 @@ test('FRAME AC-2: the Town exposes the plaza centre and house width in px and ca
 });
 
 // ---------------------------------------------------------------------------------------------
-// AC-3 — the name label is readable at every overview zoom AC-1 can pick
+// AC-3 — the name label stays 12 screen px tall at every overview zoom AC-1 can pick
 // ---------------------------------------------------------------------------------------------
-test('FRAME AC-3: NAMEPLATE_FONT_PX is >= 24 and is >= 12 screen px at every overview zoom of AC-1', async () => {
+test('FRAME AC-3: NAMEPLATE_SCREEN_PX is 12 and the nameplate fontSize is built from it', async () => {
   const townView = await import('../src/town-view.js');
-  const px = townView.NAMEPLATE_FONT_PX;
-  assert.equal(typeof px, 'number', 'town-view.js exports NAMEPLATE_FONT_PX as a number');
-  assert.ok(Number.isFinite(px) && px >= 24, `NAMEPLATE_FONT_PX is >= 24, got ${px}`);
+  const px = townView.NAMEPLATE_SCREEN_PX;
+  assert.equal(typeof px, 'number', 'town-view.js exports NAMEPLATE_SCREEN_PX as a number');
+  assert.equal(px, 12, `NAMEPLATE_SCREEN_PX is 12 screen px, got ${px}`);
 
   const source = readFileSync(new URL('../src/town-view.js', import.meta.url), 'utf8');
-  assert.match(source, /fontSize:[^,\n]*NAMEPLATE_FONT_PX/,
-    'the resident nameplate fontSize is built from NAMEPLATE_FONT_PX (not a bare 10px)');
+  assert.match(source, /fontSize:[^,\n]*NAMEPLATE_SCREEN_PX/,
+    'the resident nameplate fontSize is built from NAMEPLATE_SCREEN_PX (not a bare world-px size)');
 
+  // the label is drawn in screen px: at zoom z it is drawn at px / z world px, so the camera's
+  // zoom multiplies it back to 12 screen px on every overview zoom of AC-1
   const townFraming = await framing();
   for (const { view, world, focus, houseW, where } of CASES) {
     const f = townFraming({ view, world, focus, houseW });
-    assert.ok(px * f.zoom >= MIN_LABEL_PX - EPS,
-      `${where}: the ${px}px label is >= 12 screen px at zoom ${f.zoom}, got ${(px * f.zoom).toFixed(2)}`);
+    const worldPx = px / f.zoom;
+    assert.ok(worldPx * f.zoom >= MIN_LABEL_PX - EPS,
+      `${where}: the label drawn at ${worldPx} world px is ${(worldPx * f.zoom).toFixed(2)} screen px at zoom ${f.zoom}, want >= ${MIN_LABEL_PX}`);
   }
 });

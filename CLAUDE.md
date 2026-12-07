@@ -18,8 +18,8 @@ look more alive and more like the target picture?
 - **Target:** Matejko's concept `ov-v2` (Paperclip GUL-2314, attachment
   `lodge-overview-v2`), as reinterpreted by the current plan on GUL-2572. A visual change is
   done when a screenshot of the real page in Chromium, next to `ov-v2`, moves toward it.
-- **Two things must be visible:** the inside of each agent's house (cut-away or fading
-  roof) and the agents working at desks in the shared cowork.
+- **Two things must be visible:** the inside of each agent's house (a dialog that opens
+  when you click the house) and the agents working at desks in the shared cowork.
 - **Camera:** isometric and top-down 3/4 are both allowed (owner, 2026-12-03); visibility of
   the interiors and the cowork matters more than the angle. One projection per town: every
   house, prop and tile in a scene shares it. Older docs that call isometric "closed"

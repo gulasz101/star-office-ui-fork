@@ -38,17 +38,24 @@ MUST NOT count as done.
 - **AND** the pull request is merged only if the screenshot moves toward `ov-v2`
 
 ### Requirement: House interiors are visible
-Each agent's house SHALL let a person see inside it: a cut-away, or a roof or facade that fades
-when the camera zooms into that house, showing the room with the agent in it. Interiors MUST
-never be drawn outside a house.
+Each agent's house SHALL let a person see inside it: clicking or tapping a house opens a dialog
+that shows that house's room with its furniture and resident, and what the agent is doing now
+(its current activity and its latest events). On the town map every house MUST stay a closed
+building at every zoom: a room MUST never be drawn on the map, outside or through a house picture
+(owner, 2026-12-07, GUL-2915).
 
-#### Scenario: Zooming into a house
-- **WHEN** the camera focuses one house or reaches the interior zoom
-- **THEN** that house's roof or facade is gone and its room, furniture and resident show
+#### Scenario: Clicking a house
+- **WHEN** a person clicks or taps a house
+- **THEN** a dialog opens with that house's room, its furniture and its resident
+- **AND** the dialog shows the agent's current activity and its latest events
 
-#### Scenario: A closed house hides its room
-- **WHEN** a house is viewed from outside at overview zoom
-- **THEN** its room is not drawn through the house picture
+#### Scenario: Closing the dialog
+- **WHEN** the dialog is open and the person presses Escape, the close button or the map outside the dialog
+- **THEN** the dialog closes and the town looks as it did before the click
+
+#### Scenario: Zooming in does not open houses
+- **WHEN** the camera zooms in as far as it goes over a house
+- **THEN** the house stays a closed building and no room is drawn on the map
 
 ### Requirement: Agents work at desks in the cowork
 The cowork building SHALL show the agents working at desks: no roof at any zoom, desks facing

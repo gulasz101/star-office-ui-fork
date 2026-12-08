@@ -1,0 +1,23 @@
+{
+  "kind": "monitor_glow",
+  "variant": 1,
+  "backend": "gemini",
+  "model": "gemini-3.1-flash-image",
+  "prompt": "Edit the reference picture. Keep the furniture piece exactly as it is drawn: the same position in the frame, the same size, outline, colours, light and camera, and the same plain white background. Change only this: both screens glow dark green with more short pale-green horizontal lines, no letters or symbols. Strict geometry, isometric camera: draw a 2:1 ISOMETRIC pixel-art view, as in a classic isometric strategy or town-building game. The ground footprint is a diamond: its edges run at about 26.6 degrees, two pixels across for every pixel up, its left and right corners lie on one horizontal line and its front corner points straight down at the viewer. Two walls are visible, the left front wall and the right front wall, meeting at a vertical front corner edge. Every vertical edge stays perfectly vertical. There is no perspective: parallel edges stay parallel and nothing shrinks with distance. Light comes from the top left, so the left front wall is lit and the right front wall is in soft shade. This is NOT a top-down view, NOT a straight-on front view and NOT a side view.",
+  "seed": 400,
+  "size": [
+    48,
+    56
+  ],
+  "raw": "monitor_glow_v1_1.raw.png",
+  "png": "monitor_glow_v1_1.png",
+  "palette": "office-01 set 1 (scripts/v3/gen_office01_art.py PALETTE, 32 colours)",
+  "created_at": "2026-12-08T10:49:05.777633+00:00",
+  "faults": [],
+  "loop": "monitor_glow",
+  "frame": 1,
+  "prop": "monitors",
+  "base": "assets/generated/town/batches/b2/monitors_v1.raw.png",
+  "base_sha256": "f467a88423827cb6c8109577bdc0f62b0c9d973a1261638693ac0ab7cefde19d",
+  "headroom": 0
+}

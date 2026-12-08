@@ -1,0 +1,23 @@
+{
+  "kind": "steam_pot",
+  "variant": 1,
+  "backend": "gemini",
+  "model": "gemini-3.1-flash-image",
+  "prompt": "Edit the reference picture. Keep the furniture piece exactly as it is drawn: the same position in the frame, the same size, outline, colours, light and camera, and the same plain white background. Change only this: a small dark cooking pot sits on the stove top, and two thick round puffs of light grey steam with a dark grey outline rise from it, the upper puff above the chimney top. Nothing else is drawn: the rest of the picture stays plain white. Strict geometry, isometric camera: draw a 2:1 ISOMETRIC pixel-art view, as in a classic isometric strategy or town-building game. The ground footprint is a diamond: its edges run at about 26.6 degrees, two pixels across for every pixel up, its left and right corners lie on one horizontal line and its front corner points straight down at the viewer. Two walls are visible, the left front wall and the right front wall, meeting at a vertical front corner edge. Every vertical edge stays perfectly vertical. There is no perspective: parallel edges stay parallel and nothing shrinks with distance. Light comes from the top left, so the left front wall is lit and the right front wall is in soft shade. This is NOT a top-down view, NOT a straight-on front view and NOT a side view.",
+  "seed": 0,
+  "size": [
+    32,
+    64
+  ],
+  "raw": "steam_pot_v1_1.raw.png",
+  "png": "steam_pot_v1_1.png",
+  "palette": "office-01 set 1 (scripts/v3/gen_office01_art.py PALETTE, 32 colours)",
+  "created_at": "2026-12-08T16:37:03.089071+00:00",
+  "faults": [],
+  "loop": "steam_pot",
+  "frame": 1,
+  "prop": "stove",
+  "base": "assets/generated/town/batches/b2/stove_v1.raw.png",
+  "base_sha256": "8992a67019fd5a19971d38405dee669da0ba816a788d6e3b6d1d349142375389",
+  "headroom": 16
+}

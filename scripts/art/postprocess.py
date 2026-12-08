@@ -8,10 +8,13 @@ The three steps are deliberately separate, because each has its own failure mode
            "make white transparent" pass eats every window pane - the fixture in
            scripts/art/tests/test_artgen.py has an enclosed white window for exactly
            that reason.
-  fit      NEAREST resize into the house footprint, aspect preserved, bottom-anchored,
-           with one transparent pixel of margin on every edge. Nearest only: a bilinear
-           downscale of pixel art is a smear, and the checker would then find colours
-           that are not in the palette.
+  fit      shrink into the house footprint, aspect preserved, bottom-anchored, with one
+           transparent pixel of margin on every edge. The shrink is a MAJORITY vote
+           (`shrink_majority`, GUL-3008): the picture is mapped to the palette at full
+           size, then each sprite pixel takes the colour that covers most of its block of
+           source pixels. Nearest sampling would pick one source pixel per sprite pixel,
+           so a single JPEG speck or a pixel of the keyer's pale halo becomes a sprite
+           pixel - the stray dots the owner saw on the b2/b3 contact sheets.
   palette  the shared set-1 palette, applied by the existing quantiser in
            scripts/v3/gen_office01_art.py - imported, never copied. That module owns
            the palette (it is what the shipped office/town art was quantised through),
@@ -120,13 +123,54 @@ def key_background(img: Image.Image) -> Image.Image:
     return img
 
 
-def fit(img: Image.Image, size=HOUSE_FOOTPRINT) -> Image.Image:
-    """Scale the content into `size` with NEAREST, bottom-anchored, 1 px transparent border.
+def shrink_majority(img: Image.Image, size) -> Image.Image:
+    """Shrink an RGBA picture to exactly `size` by the majority of each source block.
 
-    The border is part of the sprite contract: the renderer puts the house on a tile lot,
-    and an opaque edge pixel would bleed over the grass when the sprite is placed on a
-    tile boundary. So the content is fitted into (w - 2, h - 2) and pasted one pixel in.
+    The picture is palette-mapped and its alpha binarised at full size first, so the vote
+    is between palette colours and transparency only - never between two blends. Each
+    output pixel takes the value that covers most of its block of source pixels, so one
+    speck in a flat face, or one pixel of the keyer's pale halo on an outline, loses the
+    vote instead of becoming the sprite pixel.
+
+    Ties: an opaque colour beats transparency (outlines stay), then the darker colour wins
+    (lowest r + g + b), then the one first in PALETTE_RGB. A purely transparent block, and
+    a block whose colours tie on all of the above, are settled by the same ordering.
     """
+    q = base.quantise(img.convert("RGBA"), palette=PALETTE_RGB)
+    cw, ch = q.size
+    nw, nh = size
+    src = q.load()
+    out = Image.new("RGBA", (nw, nh), (0, 0, 0, 0))
+    dst = out.load()
+    order = {rgb: index for index, rgb in enumerate(PALETTE_RGB)}
+    clear = (0, 0, 0, 0)
+
+    for j in range(nh):
+        ya = j * ch // nh
+        yb = max(ya + 1, (j + 1) * ch // nh)
+        for i in range(nw):
+            xa = i * cw // nw
+            xb = max(xa + 1, (i + 1) * cw // nw)
+            counts: dict = {}
+            for y in range(ya, yb):
+                for x in range(xa, xb):
+                    r, g, b, a = src[x, y]
+                    value = (r, g, b, 255) if a else clear
+                    counts[value] = counts.get(value, 0) + 1
+            dst[i, j] = min(
+                counts,
+                key=lambda v: (
+                    -counts[v],
+                    0 if v[3] else 1,
+                    v[0] + v[1] + v[2],
+                    order.get(v[:3], len(order)),
+                ),
+            )
+    return out
+
+
+def _fit_metrics(img: Image.Image, size):
+    """The bbox, content crop and placement `fit` uses; one source for both callers."""
     img = img.convert("RGBA")
     w, h = size
     inner_w, inner_h = max(1, w - 2), max(1, h - 2)
@@ -135,15 +179,40 @@ def fit(img: Image.Image, size=HOUSE_FOOTPRINT) -> Image.Image:
     content = img.crop(bbox) if bbox else img
     cw, ch = content.size
     if cw == 0 or ch == 0:  # pragma: no cover - an empty image has no bbox
-        return Image.new("RGBA", size, (0, 0, 0, 0))
+        return bbox, content, 0, 0, max(1, (w - 1) // 2), h - 1
 
     scale = min(inner_w / cw, inner_h / ch)
     nw = max(1, min(inner_w, int(round(cw * scale))))
     nh = max(1, min(inner_h, int(round(ch * scale))))
+    return bbox, content, nw, nh, max(1, (w - nw) // 2), h - 1 - nh
+
+
+def fit(img: Image.Image, size=HOUSE_FOOTPRINT) -> Image.Image:
+    """Scale the content into `size` with NEAREST, bottom-anchored, 1 px transparent border.
+
+    The border is part of the sprite contract: the renderer puts the house on a tile lot,
+    and an opaque edge pixel would bleed over the grass when the sprite is placed on a
+    tile boundary. So the content is fitted into (w - 2, h - 2) and pasted one pixel in.
+    """
+    _bbox, content, nw, nh, x0, y0 = _fit_metrics(img, size)
+    if nw == 0 or nh == 0:  # pragma: no cover - an empty image has no bbox
+        return Image.new("RGBA", size, (0, 0, 0, 0))
 
     resized = content.resize((nw, nh), Image.NEAREST)
     out = Image.new("RGBA", size, (0, 0, 0, 0))
-    out.paste(resized, (max(1, (w - nw) // 2), h - 1 - nh), resized)
+    out.paste(resized, (x0, y0), resized)
+    return out
+
+
+def _fit_majority(img: Image.Image, size) -> Image.Image:
+    """The `fit` placement (same bbox, same 1 px transparent border) with a majority shrink."""
+    _bbox, content, nw, nh, x0, y0 = _fit_metrics(img, size)
+    if nw == 0 or nh == 0:  # pragma: no cover - an empty image has no bbox
+        return Image.new("RGBA", size, (0, 0, 0, 0))
+
+    scaled = shrink_majority(content, (nw, nh))
+    out = Image.new("RGBA", size, (0, 0, 0, 0))
+    out.paste(scaled, (x0, y0), scaled)
     return out
 
 
@@ -152,10 +221,44 @@ def postprocess(jpeg_bytes: bytes, size=HOUSE_FOOTPRINT) -> Image.Image:
     raw = Image.open(BytesIO(jpeg_bytes))
     raw.load()
     keyed = key_background(raw)
-    fitted = fit(keyed, size)
+    fitted = _fit_majority(keyed, size)
     # quantise() also binarises alpha, so no semi-transparent halo can survive as an
     # off-palette blend, and it zeroes the RGB of transparent pixels.
     return base.quantise(fitted, palette=PALETTE_RGB)
+
+
+def fit_loop_frame(frame_bytes: bytes, base_bytes: bytes, size, headroom: int) -> Image.Image:
+    """Cut a loop frame exactly like the base's sprite, with `headroom` px above it.
+
+    The base picture decides the placement: the frame is cropped to the base's alpha bbox
+    and pasted where `fit(base, size)` pastes the piece, so an unchanged frame is the
+    piece's own sprite. `headroom` rows sit above it for steam or vapour; the top of the
+    frame (above the base's bbox) is scaled into them.
+    """
+    frame = key_background(Image.open(BytesIO(frame_bytes)))
+    base_img = key_background(Image.open(BytesIO(base_bytes)))
+    if frame.size != base_img.size:
+        frame = frame.resize(base_img.size, Image.NEAREST)
+
+    w, h = size
+    bbox, _content, nw, nh, x0, y0 = _fit_metrics(base_img, size)
+    out = Image.new("RGBA", (w, h + headroom), (0, 0, 0, 0))
+    if bbox is None or nw == 0 or nh == 0:  # pragma: no cover - a base has content
+        return base.quantise(out, palette=PALETTE_RGB)
+
+    resized = shrink_majority(frame.crop(bbox), (nw, nh))
+    out.paste(resized, (x0, y0 + headroom), resized)
+
+    if headroom > 0:
+        left, top, right, bottom = bbox
+        # `e` is the part of the base's own height that the headroom rows would cover.
+        e = round(headroom * (bottom - top) / nh)
+        band = frame.crop((left, max(0, top - e), right, top))
+        if band.height >= 1:
+            band = shrink_majority(band, (nw, headroom))
+            out.paste(band, (x0, y0), band)
+
+    return base.quantise(out, palette=PALETTE_RGB)
 
 
 def check_sprite(img: Image.Image, size=HOUSE_FOOTPRINT) -> list[str]:

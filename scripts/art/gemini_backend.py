@@ -4,7 +4,9 @@
 Main backend because it is the one that was measured to hold the camera: GUL-2581 ran
 gemini-3.1-flash-image six times (three prompt-only, three with a reference image) and
 all six came back straight-on, so the settled decision is the strict geometric prompt
-and NO reference image. `parts` therefore carries the text prompt and nothing else.
+and NO reference image for a fresh subject. A reference is sent only for loop frames,
+which edit an isometric picture of our own; without one `parts` carries the text prompt
+and nothing else.
 
 Key handling, which is the part that matters:
 
@@ -64,24 +66,35 @@ class GeminiBackend:
         """No message may carry the key, whoever formats it."""
         return str(text).replace(self.api_key, REDACTED)
 
-    def _request_body(self, prompt: str) -> dict:
+    def _request_body(self, prompt: str, reference=None) -> dict:
         # Seed is recorded in the manifest but NOT sent: this endpoint has no seed
         # parameter, and inventing one would make the manifest claim a determinism the
         # backend cannot honour. Variation comes from the variant index in the prompt
         # run, not from a seed the model ignores.
+        parts = []
+        if reference is not None:
+            parts.append(
+                {
+                    "inlineData": {
+                        "mimeType": "image/png",
+                        "data": base64.b64encode(reference).decode(),
+                    }
+                }
+            )
+        parts.append({"text": prompt})
         return {
-            "contents": [{"parts": [{"text": prompt}]}],
+            "contents": [{"parts": parts}],
             "generationConfig": {"responseModalities": list(RESPONSE_MODALITIES)},
         }
 
-    def generate(self, prompt: str, seed: int) -> bytes:
+    def generate(self, prompt: str, seed: int, reference=None) -> bytes:
         url = f"{API_ROOT}/{self.model}:generateContent"
         headers = {
             "Content-Type": "application/json",
             # the key is here and ONLY here
             "x-goog-api-key": self.api_key,
         }
-        body = json.dumps(self._request_body(prompt)).encode()
+        body = json.dumps(self._request_body(prompt, reference)).encode()
 
         status, _headers, payload = self._transport(url, headers, body)
         if status != 200:

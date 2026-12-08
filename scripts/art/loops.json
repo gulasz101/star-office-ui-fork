@@ -1,0 +1,64 @@
+{
+  "note": "Ambient loops of the room furniture (GUL-2955). Each frame prompt is edit + ' ' + one frame line + ' ' + the camera block of prompts.json, sent to gemini together with the loop's base picture, so every frame is the same piece seen by the same camera. size: the prop's sprite_size with headroom px added to the height.",
+  "edit": "Edit the reference picture. Keep the furniture piece exactly as it is drawn: the same position in the frame, the same size, outline, colours, light and camera, and the same plain white background. Change only this:",
+  "loops": {
+    "steam_pot": {
+      "prop": "stove",
+      "base": "assets/generated/town/batches/b2/stove_v1.raw.png",
+      "headroom": 16,
+      "frames": [
+        "a small dark cooking pot sits on the stove top, and one short curl of pale grey steam rises just above the pot.",
+        "a small dark cooking pot sits on the stove top, and two curls of pale grey steam rise a little higher above the pot.",
+        "a small dark cooking pot sits on the stove top, and one tall thin wisp of pale grey steam rises above the pot and fades at its tip."
+      ]
+    },
+    "tv_flicker": {
+      "prop": "tv",
+      "base": "assets/generated/town/batches/b2/tv_v1.raw.png",
+      "headroom": 0,
+      "frames": [
+        "the screen glows an even pale blue, with no picture on it.",
+        "the screen glows a brighter pale blue, with a lighter band across its upper half and no picture on it.",
+        "the screen glows a dim blue-grey, with no picture on it."
+      ]
+    },
+    "paint_dots": {
+      "prop": "easel",
+      "base": "assets/generated/town/batches/b2/easel_v1.raw.png",
+      "headroom": 0,
+      "frames": [
+        "the canvas on the easel carries three small dabs of ochre paint.",
+        "the canvas on the easel carries the three ochre dabs and two new dabs of sage green.",
+        "the canvas on the easel carries the ochre and sage-green dabs and one new stroke of deep indigo."
+      ]
+    },
+    "cauldron_bubbles": {
+      "prop": "cauldron",
+      "base": "assets/generated/town/batches/b2/cauldron_v1.raw.png",
+      "headroom": 16,
+      "frames": [
+        "the liquid in the pot is sage green with two small round bubbles on its surface.",
+        "the liquid in the pot is sage green with one large bubble bursting and a small puff of pale vapour just above the rim.",
+        "the liquid in the pot is sage green with three small bubbles and a thin wisp of pale vapour rising above the rim."
+      ]
+    },
+    "monitor_glow": {
+      "prop": "monitors",
+      "base": "assets/generated/town/batches/b2/monitors_v1.raw.png",
+      "headroom": 0,
+      "frames": [
+        "both screens glow dark green with a few short pale-green horizontal lines, no letters or symbols.",
+        "both screens glow dark green with more short pale-green horizontal lines, no letters or symbols.",
+        "both screens glow dark green with the lines moved one row up and a small bright block at the end of the last line, no letters or symbols."
+      ]
+    },
+    "cat_basket_loop": {
+      "prop": "cat_basket",
+      "base": "assets/generated/town/batches/b2/cat_basket_v1.raw.png",
+      "headroom": 0,
+      "frames": [
+        "a small grey striped cat sleeps curled up in the basket, its tail wrapped around its nose."
+      ]
+    }
+  }
+}

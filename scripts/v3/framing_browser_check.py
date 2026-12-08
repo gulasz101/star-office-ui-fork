@@ -20,8 +20,9 @@ Steps (the numbers are the ones the ticket uses):
   1. start `backend/app.py` on a free port with a throwaway SQLite database, wait for `/v3/`
   2. 1280x800: the overview lands on zoom 0.5, centred on the town's own focus, and that
      focus is `iso.tileCentre` of the plaza's centre
-  3. the camera shows only world, never the background: the right 40 % of the screen holds
-     fewer than 2 % background pixels
+  3. the camera shows only world, never the void: the camera and the page are painted the
+     sentinel magenta #FF00FF first (GUL-2971), and the right 40 % of the screen holds fewer
+     than 2 % of it
   4. a house is >= 96, a character >= 24 and a name label >= 12 screen px, and the label is
      drawn from the resident's own name
   5. zooming out by hand stops at the overview zoom and the right 40 % is still filled
@@ -60,9 +61,12 @@ AGENTS = [f'agent-{i}' for i in range(6)]
 WARSAW = timezone(timedelta(hours=1))  # 2026-12-01 is CET (+01:00)
 NOON = datetime(2026, 12, 1, 12, 0, 0, tzinfo=WARSAW)
 
-# COLORS.background in frontend/v3/src/config.js: the void the town must never show
-BACKGROUND = (0x14, 0x16, 0x1F)
-COLOUR_TOLERANCE = 6
+# The void the town must never show, painted by `paint_void()` before the check reads pixels.
+# It is a sentinel, not COLORS.background (#14161F in frontend/v3/src/config.js): the town's
+# own dark art is that colour, so counting it as void made the check blind (GUL-2971).
+VOID = (255, 0, 255)  # #FF00FF
+VOID_HEX = 0xFF00FF
+VOID_CSS = '#FF00FF'
 MAX_BACKGROUND_SHARE = 0.02
 RIGHT_SHARE = 0.40  # "the right 40 % has < 2 % background pixels"
 # The town's ground grew its own plaza and pond sets (GUL-2612 AC-5: 18 published tiles), so
@@ -178,7 +182,11 @@ def chromium_executable() -> str:
 # ---------------------------------------------------------------------------
 
 def background_share(png: bytes, left: float = 1 - RIGHT_SHARE) -> float:
-    """Fraction of the given columns that hold the camera's background colour (the void)."""
+    """Fraction of the given columns that are the exact void sentinel, #FF00FF.
+
+    Only the magenta `paint_void()` puts on the camera counts, so the town's dark art -
+    which sits on the old #14161F - contributes nothing however dark it is.
+    """
     with Image.open(io.BytesIO(png)) as img:
         img = img.convert('RGB')
         crop = img.crop((int(img.width * left), 0, img.width, img.height))
@@ -186,23 +194,12 @@ def background_share(png: bytes, left: float = 1 - RIGHT_SHARE) -> float:
     total = crop.width * crop.height
     if not total:
         return 0.0
-    hits = 0
     if colours is None:  # a very busy crop: fall back to a per-pixel scan
         pixels = crop.load()
-        for y in range(crop.height):
-            for x in range(crop.width):
-                r, g, b = pixels[x, y]
-                if (abs(r - BACKGROUND[0]) <= COLOUR_TOLERANCE
-                        and abs(g - BACKGROUND[1]) <= COLOUR_TOLERANCE
-                        and abs(b - BACKGROUND[2]) <= COLOUR_TOLERANCE):
-                    hits += 1
+        hits = sum(1 for y in range(crop.height) for x in range(crop.width)
+                   if pixels[x, y] == VOID)
         return hits / total
-    for count, (r, g, b) in colours:
-        if (abs(r - BACKGROUND[0]) <= COLOUR_TOLERANCE
-                and abs(g - BACKGROUND[1]) <= COLOUR_TOLERANCE
-                and abs(b - BACKGROUND[2]) <= COLOUR_TOLERANCE):
-            hits += count
-    return hits / total
+    return sum(count for count, colour in colours if colour == VOID) / total
 
 
 # ---------------------------------------------------------------------------
@@ -246,6 +243,20 @@ READ_FRAMING = """
 }
 """ % SCENE
 
+PAINT_VOID = """
+() => {
+  const scene = %s;
+  const cam = scene.cameras.main;
+  cam.setBackgroundColor(0xFF00FF);
+  document.body.style.background = '#FF00FF';
+  document.documentElement.style.background = '#FF00FF';
+  return {
+    camera: cam.backgroundColor ? cam.backgroundColor.color : null,
+    body: document.body.style.background,
+  };
+}
+""" % SCENE
+
 SETTLE = """
 () => {
   const cam = %s.cameras.main;
@@ -261,6 +272,24 @@ ZOOM_OUT = """
   return rig.cam.zoom;
 }
 """ % SCENE
+
+
+def paint_void(page, label: str, shots: str = '.') -> None:
+    """Paint the camera and the page #FF00FF and prove the paint took (step 3).
+
+    A void pixel is then a pixel this check painted, never a dark piece of the town's own
+    art, and step 3 can tell the two apart. The screenshot is the evidence it took.
+    """
+    state = page.evaluate(PAINT_VOID)
+    page.wait_for_timeout(120)
+    png = page.screenshot(path=os.path.join(shots, f'{label}-0-void.png'), full_page=False)
+    if background_share(png, left=0.0) > 0:
+        return
+    painted = state if isinstance(state, dict) else {}
+    if painted.get('camera') == VOID_HEX or VOID_CSS.lower() in str(painted.get('body', '')).lower():
+        return  # the town covers every pixel here; the page still carries the sentinel
+    raise Failure(f'3 {label}: the magenta void did not take: camera {painted.get("camera")},'
+                  f' page {painted.get("body")}')
 
 
 def settle(page, timeout: float = 12.0) -> dict:
@@ -319,6 +348,7 @@ def check_view(page, label: str, expected_zoom: float, shots: dict) -> None:
     """Steps 2-6 for one viewport size: the town is filled, readable, bounded and pannable."""
     page.evaluate(GOTO_OVERVIEW)
     landed = settle(page)
+    paint_void(page, label, shots)
     state = page.evaluate(READ_FRAMING)
     print(f'{label}: zoom {state["zoom"]} view {state["view"]} world {state["world"]}')
 

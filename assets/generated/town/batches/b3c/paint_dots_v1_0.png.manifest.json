@@ -1,0 +1,25 @@
+{
+  "kind": "paint_dots",
+  "variant": 1,
+  "backend": "gemini",
+  "model": "gemini-3.1-flash-image",
+  "prompt": "Edit the reference picture. Keep the furniture piece exactly as it is drawn: the same position in the frame, the same size, outline, colours, light and camera, and the same plain white background. Change only this: the canvas on the easel carries three small dabs of ochre paint. Strict geometry, isometric camera: draw a 2:1 ISOMETRIC pixel-art view, as in a classic isometric strategy or town-building game. The ground footprint is a diamond: its edges run at about 26.6 degrees, two pixels across for every pixel up, its left and right corners lie on one horizontal line and its front corner points straight down at the viewer. Two walls are visible, the left front wall and the right front wall, meeting at a vertical front corner edge. Every vertical edge stays perfectly vertical. There is no perspective: parallel edges stay parallel and nothing shrinks with distance. Light comes from the top left, so the left front wall is lit and the right front wall is in soft shade. This is NOT a top-down view, NOT a straight-on front view and NOT a side view.",
+  "seed": 200,
+  "size": [
+    32,
+    64
+  ],
+  "raw": "paint_dots_v1_0.raw.png",
+  "png": "paint_dots_v1_0.png",
+  "palette": "office-01 set 1 (scripts/v3/gen_office01_art.py PALETTE, 32 colours)",
+  "created_at": "2026-12-08T16:33:36.143151+00:00",
+  "faults": [],
+  "loop": "paint_dots",
+  "frame": 0,
+  "prop": "easel",
+  "base": "assets/generated/town/batches/b2/easel_v1.raw.png",
+  "base_sha256": "f516abab916131783219550cd77851461d98eaf456a2fe9682ad7e9820c4e572",
+  "headroom": 0,
+  "reprocessed_from": "b3",
+  "source_raw": "../b3/paint_dots_v1_0.raw.png"
+}

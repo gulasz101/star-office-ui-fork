@@ -34,7 +34,7 @@
     /* house dialog (GUL-2954): a house on the map stays closed; its room is shown here */
     #house-dialog { position: fixed; inset: 0; z-index: 20; }
     #house-dialog[hidden] { display: none; }
-    .house-backdrop { position: fixed; inset: 0; background: transparent; }
+    .house-backdrop { position: fixed; inset: 0; background: #08060499; }
     /* GUL-2976: the box is bare and shrinks to its contents, so the room is seen in plain view
        with the card beside it; the card carries the dark panel, the room its own frame. */
     .house-box { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1;
@@ -42,10 +42,12 @@
       width: max-content;
       color: #f4ead2; font: 11px/1.45 monospace; padding: 10px 12px;
       max-width: 96vw; max-height: 92vh; overflow: auto; }
-    .house-room { width: min(600px, 90vw); height: min(380px, 45vh); background: transparent;
+    /* GUL-2984: the room paints no fill of its own — the dialog camera's slate backdrop shows
+       round the room inside the frame — and the card is opaque and only as tall as its content. */
+    .house-room { width: min(600px, 90vw); height: min(380px, 45vh); background: none;
       border: 3px solid #6b4428; box-shadow: 0 0 0 2px #120a06, 0 6px 24px #0008; }
-    #house-card { position: relative; width: 330px; max-width: 100%; padding: 10px 12px;
-      background: #2a1c12ee; border: 3px solid #6b4428; box-shadow: 0 0 0 2px #120a06, 0 6px 24px #0008; }
+    #house-card { position: relative; align-self: flex-start; width: 330px; max-width: 100%; padding: 10px 12px;
+      background: #2a1c12; border: 3px solid #6b4428; box-shadow: 0 0 0 2px #120a06, 0 6px 24px #0008; }
     #house-card .card-close { display: block; position: absolute; right: 6px; top: 6px; width: 36px; height: 36px;
       padding: 0; background: #3a2616; border: 2px solid #6b4428; color: #f4ead2; font: bold 18px/1 monospace; cursor: pointer; }
     #house-card .card-head { padding-right: 44px; }

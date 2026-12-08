@@ -251,6 +251,39 @@ export function loopFrameKeys(name, has) {
     .filter((key) => has(key));
 }
 
+/**
+ * The ambient loops drawn as particles instead of picture frames (GUL-3018). `px` is the
+ * particle's size, `rise` how far up it climbs before it fades, `fade` its alpha at birth and at
+ * death, `scale` its fixed scale and `at` how many px above the prop's foot anchor its emitter
+ * stands: props/stove.png is 32 x 64 with the chimney mouth 22 px below its top, so the steam
+ * starts 42 px up; props/cauldron.png is 32 x 44 with the brew surface 10 px below its top, so
+ * the bubbles start 34 px up. The chimney mouth is the higher of the two.
+ */
+export const PARTICLE_LOOPS = {
+  steam_pot: {
+    px: 2, rise: 24, fade: [1, 0], scale: 1, at: 42,
+    lifespan: 1400, frequency: 220, spread: 1, tint: 0xe8e6dc,
+  },
+  cauldron_bubbles: {
+    px: 2, rise: 10, fade: [1, 0], scale: 1, at: 34,
+    lifespan: 700, frequency: 300, spread: 6, tint: 0xc8f0a0,
+  },
+};
+
+/** The 2 x 2 px white particle every particle loop emits, tinted per loop. */
+export const PARTICLE_TEXTURE = 'loop-particle';
+
+/**
+ * Where a particle loop's emitter stands, as px offsets from the prop's foot anchor (centred on
+ * its tile, `at` px up); null for a loop drawn as picture frames or a prop not placed on the map.
+ */
+export function particleEmitterSpot(name, prop) {
+  const loop = PARTICLE_LOOPS[name];
+  if (!loop || !prop) return null;
+  if (!Number.isInteger(prop.tx) || !Number.isInteger(prop.ty)) return null;
+  return { x: 0, y: -loop.at };
+}
+
 const layerNamed = (map, name) => {
   const layers = Array.isArray(map && map.layers) ? map.layers : [];
   return layers.find((layer) => layer && layer.name === name) || null;
@@ -784,7 +817,7 @@ export class Town {
     this.placeLabel(resident);
     this.idleSince.set(agentId, Date.now());
     this.updateLook(resident, Date.now());
-    this.syncLoops(resident);
+    this.syncLoops();
     return resident;
   }
 
@@ -884,67 +917,104 @@ export class Town {
 
   updateLooks() {
     const now = Date.now();
+    for (const resident of this.looks) this.updateLook(resident, now);
+    this.syncLoops();
+  }
+
+  /**
+   * One sprite per ambient loop every resident's current room plays, over the prop the loop
+   * belongs to: an emitter for a particle loop (GUL-3018), the loop's frames otherwise.
+   */
+  syncLoops() {
+    // The frame loops keep the sync GUL-2952 wrote as `syncLoops(resident) {`; it now walks
+    // this.looks itself, so a particle loop is drawn as an emitter before any picture frames
+    // are looked up and its piece never changes.
+    const scene = this.scene;
     for (const resident of this.looks) {
-      this.updateLook(resident, now);
-      this.syncLoops(resident);
+      if (!resident || !resident.plot) continue;
+      const want = new Set(Array.isArray(resident.loops) ? resident.loops : []);
+      const sprites = resident.loopSprites || (resident.loopSprites = new Map());
+      for (const [name, sprite] of sprites) {
+        if (want.has(name)) continue;
+        if (sprite.loopTimer) sprite.loopTimer.remove(false);
+        sprite.destroy();
+        sprites.delete(name);
+      }
+      const interior = resident.home && resident.home.interior;
+      if (!interior) continue;
+      const plot = resident.plot;
+      for (const name of want) {
+        if (sprites.has(name)) continue;
+        const prop = objectsOf(interior, 'furniture').find((o) => o.name === LOOP_PROP[name]);
+        if (!prop) continue;
+        const tx = Number(prop.tx);
+        const ty = Number(prop.ty);
+        const w = objectSize(prop, 'w');
+        const h = objectSize(prop, 'h');
+        if (!Number.isInteger(tx) || !Number.isInteger(ty)) continue;
+        const o = roomTile(plot.house.x, plot.house.y);
+        const anchor = footAnchor({
+          x: o.tx + tx, y: o.ty + ty, w, h,
+        });
+        // a particle loop stands on its prop as an emitter, never as its picture frames
+        const spot = particleEmitterSpot(name, prop);
+        let sprite;
+        if (spot) {
+          sprite = this.particleEmitter(name, anchor.x + spot.x, anchor.y + spot.y, anchor.y + 2);
+        } else {
+          const frames = loopFrameKeys(name, (key) => scene.textures.exists(key));
+          if (!frames.length) continue;
+          sprite = scene.add.image(anchor.x, anchor.y, frames[0]).setOrigin(0.5, 1)
+            .setDepth(anchor.y + 1);
+          if (frames.length > 1) {
+            let frame = 0;
+            sprite.loopTimer = scene.time.addEvent({
+              delay: 260,
+              loop: true,
+              callback: () => {
+                frame = (frame + 1) % frames.length;
+                sprite.setTexture(frames[frame]);
+              },
+            });
+          }
+        }
+        this.shell.push(sprite);
+        sprites.set(name, sprite);
+        // the loop is a sprite, not part of the room texture: the prop stays under it
+        if (w < 1 || h < 1) {
+          sprite.alwaysHidden = true;
+          sprite.setVisible(false);
+        }
+      }
     }
   }
 
   /**
-   * Draw one sprite per ambient loop the resident's current room plays, over the prop the
-   * loop belongs to. The loop frames are separate published images, so the sprite swaps its
-   * texture on a timer rather than using a spritesheet animation.
+   * One particle emitter (GUL-3018): `PARTICLE_LOOPS[name]`'s particles, born at (x, y) and
+   * rising from there. The particle texture is drawn once per scene, 2 x 2 white px, and tinted
+   * per loop, so steam and bubbles are the same tiny square in two colours.
    */
-  syncLoops(resident) {
-    if (!resident || !resident.plot) return;
-    const want = new Set(Array.isArray(resident.loops) ? resident.loops : []);
-    const sprites = resident.loopSprites || (resident.loopSprites = new Map());
-    for (const [name, sprite] of sprites) {
-      if (want.has(name)) continue;
-      if (sprite.loopTimer) sprite.loopTimer.remove(false);
-      sprite.destroy();
-      sprites.delete(name);
-    }
-    const interior = resident.home && resident.home.interior;
-    if (!interior) return;
+  particleEmitter(name, x, y, depth) {
+    const loop = PARTICLE_LOOPS[name];
     const scene = this.scene;
-    const plot = resident.plot;
-    for (const name of want) {
-      if (sprites.has(name)) continue;
-      const prop = objectsOf(interior, 'furniture').find((o) => o.name === LOOP_PROP[name]);
-      if (!prop) continue;
-      const frames = loopFrameKeys(name, (key) => scene.textures.exists(key));
-      if (!frames.length) continue;
-      const tx = Number(prop.tx);
-      const ty = Number(prop.ty);
-      const w = objectSize(prop, 'w');
-      const h = objectSize(prop, 'h');
-      if (!Number.isInteger(tx) || !Number.isInteger(ty)) continue;
-      const o = roomTile(plot.house.x, plot.house.y);
-      const anchor = footAnchor({
-        x: o.tx + tx, y: o.ty + ty, w, h,
-      });
-      const sprite = scene.add.image(anchor.x, anchor.y, frames[0]).setOrigin(0.5, 1)
-        .setDepth(anchor.y + 1);
-      if (frames.length > 1) {
-        let frame = 0;
-        sprite.loopTimer = scene.time.addEvent({
-          delay: 260,
-          loop: true,
-          callback: () => {
-            frame = (frame + 1) % frames.length;
-            sprite.setTexture(frames[frame]);
-          },
-        });
-      }
-      this.shell.push(sprite);
-      sprites.set(name, sprite);
-      // the loop is a sprite, not part of the room texture: the prop stays under it
-      if (w < 1 || h < 1) {
-        sprite.alwaysHidden = true;
-        sprite.setVisible(false);
-      }
+    if (!scene.textures.exists(PARTICLE_TEXTURE)) {
+      const g = scene.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1).fillRect(0, 0, loop.px, loop.px);
+      g.generateTexture(PARTICLE_TEXTURE, loop.px, loop.px);
+      g.destroy();
     }
+    const climb = (1000 * loop.rise) / loop.lifespan; // px/s: the particle is rise px up at death
+    return scene.add.particles(x, y, PARTICLE_TEXTURE, {
+      lifespan: loop.lifespan,
+      frequency: loop.frequency,
+      quantity: 1,
+      x: { min: -loop.spread, max: loop.spread },
+      speedX: { min: -loop.spread, max: loop.spread },
+      speedY: -climb,
+      alpha: { start: loop.fade[0], end: loop.fade[1] },
+      scale: loop.scale,
+      tint: loop.tint,
+    }).setDepth(depth);
   }
 
   updateShade() {
@@ -1038,7 +1108,7 @@ export class Town {
     this.drawDecor();
     this.drawRooms();
     this.drawHouses();
-    for (const resident of this.offices.values()) this.syncLoops(resident);
+    this.syncLoops();
   }
 
   /**

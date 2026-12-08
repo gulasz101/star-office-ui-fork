@@ -1,0 +1,5 @@
+- [x] scripts/art/loops.json: the edit block and six loops
+- [x] generate.py: loop kinds, base checks, frames with the base as reference, dry run
+- [x] postprocess.py: fit_loop_frame cuts a frame like its prop sprite plus headroom
+- [x] gemini_backend.py: one optional reference image; flux refuses it
+- [x] Tests LOOP AC-1, LOOP AC-2, LOOP AC-3

@@ -120,13 +120,8 @@ def key_background(img: Image.Image) -> Image.Image:
     return img
 
 
-def fit(img: Image.Image, size=HOUSE_FOOTPRINT) -> Image.Image:
-    """Scale the content into `size` with NEAREST, bottom-anchored, 1 px transparent border.
-
-    The border is part of the sprite contract: the renderer puts the house on a tile lot,
-    and an opaque edge pixel would bleed over the grass when the sprite is placed on a
-    tile boundary. So the content is fitted into (w - 2, h - 2) and pasted one pixel in.
-    """
+def _fit_metrics(img: Image.Image, size):
+    """The bbox, content crop and placement `fit` uses; one source for both callers."""
     img = img.convert("RGBA")
     w, h = size
     inner_w, inner_h = max(1, w - 2), max(1, h - 2)
@@ -135,15 +130,28 @@ def fit(img: Image.Image, size=HOUSE_FOOTPRINT) -> Image.Image:
     content = img.crop(bbox) if bbox else img
     cw, ch = content.size
     if cw == 0 or ch == 0:  # pragma: no cover - an empty image has no bbox
-        return Image.new("RGBA", size, (0, 0, 0, 0))
+        return bbox, content, 0, 0, max(1, (w - 1) // 2), h - 1
 
     scale = min(inner_w / cw, inner_h / ch)
     nw = max(1, min(inner_w, int(round(cw * scale))))
     nh = max(1, min(inner_h, int(round(ch * scale))))
+    return bbox, content, nw, nh, max(1, (w - nw) // 2), h - 1 - nh
+
+
+def fit(img: Image.Image, size=HOUSE_FOOTPRINT) -> Image.Image:
+    """Scale the content into `size` with NEAREST, bottom-anchored, 1 px transparent border.
+
+    The border is part of the sprite contract: the renderer puts the house on a tile lot,
+    and an opaque edge pixel would bleed over the grass when the sprite is placed on a
+    tile boundary. So the content is fitted into (w - 2, h - 2) and pasted one pixel in.
+    """
+    _bbox, content, nw, nh, x0, y0 = _fit_metrics(img, size)
+    if nw == 0 or nh == 0:  # pragma: no cover - an empty image has no bbox
+        return Image.new("RGBA", size, (0, 0, 0, 0))
 
     resized = content.resize((nw, nh), Image.NEAREST)
     out = Image.new("RGBA", size, (0, 0, 0, 0))
-    out.paste(resized, (max(1, (w - nw) // 2), h - 1 - nh), resized)
+    out.paste(resized, (x0, y0), resized)
     return out
 
 
@@ -156,6 +164,40 @@ def postprocess(jpeg_bytes: bytes, size=HOUSE_FOOTPRINT) -> Image.Image:
     # quantise() also binarises alpha, so no semi-transparent halo can survive as an
     # off-palette blend, and it zeroes the RGB of transparent pixels.
     return base.quantise(fitted, palette=PALETTE_RGB)
+
+
+def fit_loop_frame(frame_bytes: bytes, base_bytes: bytes, size, headroom: int) -> Image.Image:
+    """Cut a loop frame exactly like the base's sprite, with `headroom` px above it.
+
+    The base picture decides the placement: the frame is cropped to the base's alpha bbox
+    and pasted where `fit(base, size)` pastes the piece, so an unchanged frame is the
+    piece's own sprite. `headroom` rows sit above it for steam or vapour; the top of the
+    frame (above the base's bbox) is scaled into them.
+    """
+    frame = key_background(Image.open(BytesIO(frame_bytes)))
+    base_img = key_background(Image.open(BytesIO(base_bytes)))
+    if frame.size != base_img.size:
+        frame = frame.resize(base_img.size, Image.NEAREST)
+
+    w, h = size
+    bbox, _content, nw, nh, x0, y0 = _fit_metrics(base_img, size)
+    out = Image.new("RGBA", (w, h + headroom), (0, 0, 0, 0))
+    if bbox is None or nw == 0 or nh == 0:  # pragma: no cover - a base has content
+        return base.quantise(out, palette=PALETTE_RGB)
+
+    resized = frame.crop(bbox).resize((nw, nh), Image.NEAREST)
+    out.paste(resized, (x0, y0 + headroom), resized)
+
+    if headroom > 0:
+        left, top, right, bottom = bbox
+        # `e` is the part of the base's own height that the headroom rows would cover.
+        e = round(headroom * (bottom - top) / nh)
+        band = frame.crop((left, max(0, top - e), right, top))
+        if band.height >= 1:
+            band = band.resize((nw, headroom), Image.NEAREST)
+            out.paste(band, (x0, y0), band)
+
+    return base.quantise(out, palette=PALETTE_RGB)
 
 
 def check_sprite(img: Image.Image, size=HOUSE_FOOTPRINT) -> list[str]:

@@ -15,6 +15,11 @@
 //   roomTile(tx, ty)    the off-map tile a town tile's room content is drawn at
 //   insideHouse(plot, tx, ty)  true when a town tile is inside that plot's house footprint
 //   dialogZoom(box, room)  the whole-number zoom at which a room fits the dialog box
+//   ROOM_BACKDROP        '#9fb3b8' — the slate the dialog camera paints round a room (GUL-2984)
+//   DIALOG_MARGIN        16 — the slate margin round the room, in screen px
+//   roomBounds(images)  the union of a room's drawn rects, in world px
+//   dialogSpace(bounds, zoom)  the CSS size of the dialog's room box, margin included
+//   dialogFrame(bounds, zoom)  the camera viewport inside that box, margin inset
 //   loopsFor(interior, activity) the ambient loops a room plays
 
 import { HOME_KINDS, homeActivity } from './homelife.js';
@@ -50,6 +55,61 @@ export function dialogZoom(box, room) {
     if (room.w * z <= box.w && room.h * z <= box.h) return z;
   }
   return 1;
+}
+
+// GUL-2984: the dialog no longer swims a room in dark fill. The camera paints this slate round
+// the room, the room box is the room's own bounds at the dialog zoom plus DIALOG_MARGIN on every
+// side, and the camera viewport is that box minus the margin.
+export const ROOM_BACKDROP = '#9fb3b8';
+export const DIALOG_MARGIN = 16;
+
+/**
+ * The box a room's images fill, in world px: the union of each image's drawn rect. An image is
+ * read as x, y, width, height (its frame size) and originX, originY (a missing origin counts as
+ * 0), so a prop standing above the floor widens the box instead of being cropped. No images, or
+ * none with a positive size, give null.
+ */
+export function roomBounds(images) {
+  const list = Array.isArray(images) ? images : [];
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const image of list) {
+    if (!image || typeof image !== 'object') continue;
+    const w = Number(image.width);
+    const h = Number(image.height);
+    if (!(w > 0) || !(h > 0)) continue;
+    const x = Number(image.x) - (Number(image.originX) || 0) * w;
+    const y = Number(image.y) - (Number(image.originY) || 0) * h;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x + w);
+    bottom = Math.max(bottom, y + h);
+  }
+  if (!(right > left) || !(bottom > top)) return null;
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** The CSS size of the `.house-room` box: the room's bounds at `zoom` plus a 16 px margin. */
+export function dialogSpace(bounds, zoom) {
+  const z = Number(zoom) || 0;
+  return {
+    w: Math.round(bounds.w * z + 2 * DIALOG_MARGIN),
+    h: Math.round(bounds.h * z + 2 * DIALOG_MARGIN),
+  };
+}
+
+/** The camera viewport inside that box: the room at the zoom, inset by the 16 px margin. */
+export function dialogFrame(bounds, zoom) {
+  const z = Number(zoom) || 0;
+  return {
+    x: DIALOG_MARGIN,
+    y: DIALOG_MARGIN,
+    w: Math.round(bounds.w * z),
+    h: Math.round(bounds.h * z),
+  };
 }
 
 export const SHARED_PROPS = [

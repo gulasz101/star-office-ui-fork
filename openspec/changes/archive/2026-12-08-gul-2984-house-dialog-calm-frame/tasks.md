@@ -1,0 +1,5 @@
+- [x] Measure a room by its drawn bounds: `roomBounds` in `frontend/v3/src/interiors.js`
+- [x] Size the dialog box from the bounds at the dialog zoom plus a 16 px margin (`dialogSpace`)
+- [x] Frame the camera on the room inside that box (`dialogFrame`) on the slate `ROOM_BACKDROP`
+- [x] Paint no fill on `.house-room`, an opaque content-high card, a dimmed town behind
+- [x] Tests FRAME AC-1, FRAME AC-2 and the existing dialog tests

@@ -7,9 +7,9 @@
       "base": "assets/generated/town/batches/b2/stove_v1.raw.png",
       "headroom": 16,
       "frames": [
-        "a small dark cooking pot sits on the stove top, and one short curl of pale grey steam rises just above the pot.",
-        "a small dark cooking pot sits on the stove top, and two curls of pale grey steam rise a little higher above the pot.",
-        "a small dark cooking pot sits on the stove top, and one tall thin wisp of pale grey steam rises above the pot and fades at its tip."
+        "a small dark cooking pot sits on the stove top, and one thick round puff of light grey steam with a dark grey outline, as wide as the pot, rises from it to the height of the chimney top. Nothing else is drawn: the rest of the picture stays plain white.",
+        "a small dark cooking pot sits on the stove top, and two thick round puffs of light grey steam with a dark grey outline rise from it, the upper puff above the chimney top. Nothing else is drawn: the rest of the picture stays plain white.",
+        "a small dark cooking pot sits on the stove top, and one tall thick column of light grey steam with a dark grey outline rises from it well above the chimney top and ends in a round puff. Nothing else is drawn: the rest of the picture stays plain white."
       ]
     },
     "tv_flicker": {
@@ -37,9 +37,9 @@
       "base": "assets/generated/town/batches/b2/cauldron_v1.raw.png",
       "headroom": 16,
       "frames": [
-        "the liquid in the pot is sage green with two small round bubbles on its surface.",
-        "the liquid in the pot is sage green with one large bubble bursting and a small puff of pale vapour just above the rim.",
-        "the liquid in the pot is sage green with three small bubbles and a thin wisp of pale vapour rising above the rim."
+        "the liquid in the pot is sage green with two large round pale-green bubbles on its surface, and one thick round puff of light grey vapour with a dark grey outline just above the rim. Nothing else is drawn: the rest of the picture stays plain white.",
+        "the liquid in the pot is sage green with one large bubble bursting and one thick round puff of light grey vapour with a dark grey outline just above the rim. Nothing else is drawn: the rest of the picture stays plain white.",
+        "the liquid in the pot is sage green with three large bubbles and one thick puff of light grey vapour with a dark grey outline rising above the rim. Nothing else is drawn: the rest of the picture stays plain white."
       ]
     },
     "monitor_glow": {

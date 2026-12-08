@@ -16,6 +16,9 @@ One image in, one house or prop sprite out, with the provenance the art rules re
     SOU_FLUX_PYTHON=~/.venvs/sou-flux/bin/python \\
         uv run python scripts/art/generate.py --backend flux --kinds cottage --batch f0
 
+    # re-cut an existing batch from the raws it saved: no backend, no key, no network
+    uv run python scripts/art/generate.py --reprocess b2 --batch b2c
+
 Backends: Gemini first (gemini-3.1-flash-image held the camera in 6/6 calls, GUL-2581),
 FLUX.2-klein-4B as the fallback that needs no network and no paid key.
 
@@ -27,6 +30,15 @@ Output, per image, under <out-root>/<batch>/:
 A batch directory is write-once. A second run into the same batch refuses (exit 1)
 BEFORE it calls the backend: re-running a batch must never silently mix two generations
 under one manifest set, and it must never cost money for images it then overwrites.
+
+`--reprocess SRC --batch NEW [--out-root DIR]` re-makes every sprite of batch SRC from the
+raw picture next to it into the new batch NEW, with no backend, no key and no network: the
+raws are the generation, the shrink is the only thing that changed (GUL-3008). SRC is left
+byte for byte alone and no raw is copied, so the new manifest keeps `raw` (the file name)
+and names its source with `reprocessed_from` (the source batch) and `source_raw` (the path
+to the raw, relative to the new batch). It refuses, exit 1 and nothing written: an NEW that
+already holds files, an SRC that does not exist, a loop frame whose recorded `base_sha256`
+no longer matches its base picture, and `--reprocess` together with `--dry-run`.
 
 Prompts are data, not code: scripts/art/prompts.json holds the camera block, the roof
 nudge, the props add, the cowork add and one subject line per house kind, yard prop, cowork
@@ -182,18 +194,22 @@ def loop_size(prompts: dict, loops: dict, name: str) -> tuple[int, int]:
     return (width, height + loop["headroom"])
 
 
-def _loop_base(loops: dict, name: str) -> Path:
-    """The base picture: a repo-relative file under assets/generated/, nothing else."""
-    raw = loops["loops"][name].get("base")
+def _checked_base(raw, where: str) -> Path:
+    """A repo-relative file under assets/generated/, nothing else; checked, not guessed."""
     if not isinstance(raw, str) or not raw:
-        _die(f"loop {name} needs a base picture")
+        _die(f"{where} needs a base picture")
     rel = Path(raw)
     if rel.is_absolute() or ".." in rel.parts or rel.parts[:2] != ("assets", "generated"):
-        _die(f"loop {name} base must be a repo-relative file under assets/generated/: {raw}")
+        _die(f"{where} base must be a repo-relative file under assets/generated/: {raw}")
     path = REPO_ROOT / rel
     if not path.is_file():
-        _die(f"loop {name} base does not exist: {raw}")
+        _die(f"{where} base does not exist: {raw}")
     return path
+
+
+def _loop_base(loops: dict, name: str) -> Path:
+    """The base picture: a repo-relative file under assets/generated/, nothing else."""
+    return _checked_base(loops["loops"][name].get("base"), f"loop {name}")
 
 
 def _loop_plan(prompts: dict, loops: dict, name: str):
@@ -441,6 +457,100 @@ def run(
 
 
 # ---------------------------------------------------------------------------
+# re-making a batch from its raws
+# ---------------------------------------------------------------------------
+
+def _source_dir(src, out_root: Path) -> Path:
+    """`SRC` as a batch directory: a path as given, else a batch name under --out-root."""
+    path = Path(src)
+    return path if path.is_absolute() else Path(out_root) / path
+
+
+def _manifest_checks(src_dir: Path) -> list[tuple[Path, dict, Path]]:
+    """(manifest path, manifest, raw path) for every sprite of the batch, all checked."""
+    manifests = sorted(src_dir.glob("*.png.manifest.json"))
+    if not manifests:
+        _die(f"{src_dir} holds no *.png.manifest.json - nothing to re-make")
+
+    plan = []
+    for path in manifests:
+        manifest = json.loads(path.read_text())
+        raw = src_dir / str(manifest.get("raw", ""))
+        if not raw.is_file():
+            _die(f"{path.name} names a raw that is missing: {raw}")
+        if "loop" in manifest:
+            base = _checked_base(manifest.get("base"), f"loop frame {path.name}")
+            want = manifest.get("base_sha256")
+            got = hashlib.sha256(base.read_bytes()).hexdigest()
+            if want != got:
+                _die(
+                    f"loop frame {path.name} was made from a base picture that has changed "
+                    f"since (recorded {want}, now {got}) - re-make the loop, not the sprite"
+                )
+        plan.append((path, manifest, raw))
+    return plan
+
+
+def reprocess(src, out_root, batch) -> list[dict]:
+    """Re-cut every sprite of batch `src` from its saved raws into the new batch `batch`.
+
+    No backend, no key, no network: `postprocess` / `fit_loop_frame` run on the raws the
+    source batch kept, so a fixed shrink costs nothing (GUL-3008). Every check - the
+    source exists, every raw is there, every loop base still matches its recorded sha256,
+    the target is empty - happens before the target directory is created, so a refused
+    run writes nothing. The source batch is only ever read.
+    """
+    out_root = Path(out_root)
+    src_dir = _source_dir(src, out_root)
+    if not src_dir.is_dir():
+        _die(f"--reprocess source {src_dir} is not a directory")
+
+    plan = _manifest_checks(src_dir)
+
+    target = out_root / batch
+    if target.exists():
+        existing = [p for p in target.rglob("*") if p.is_file()]
+        if existing:
+            _die(
+                f"{target} already holds {len(existing)} file(s); a batch is write-once - "
+                f"use a new --batch name instead of overwriting a re-make"
+            )
+    target.mkdir(parents=True, exist_ok=True)
+
+    source_name = src_dir.name
+    manifests: list[dict] = []
+    for _path, old, raw in plan:
+        size = tuple(old["size"])
+        if "loop" in old:
+            headroom = old["headroom"]
+            base = REPO_ROOT / old["base"]
+            sprite = fit_loop_frame(
+                raw.read_bytes(), base.read_bytes(),
+                (size[0], size[1] - headroom), headroom,
+            )
+        else:
+            sprite = postprocess(raw.read_bytes(), size=size)
+
+        png_name = old["png"]
+        sprite.save(target / png_name)
+
+        manifest = dict(old)
+        manifest["reprocessed_from"] = source_name
+        manifest["source_raw"] = os.path.relpath(raw, target)
+        manifest["created_at"] = datetime.now(timezone.utc).isoformat()
+        manifest["faults"] = check_sprite(sprite, size=size)
+        (target / f"{png_name}.manifest.json").write_text(
+            json.dumps(manifest, indent=2) + "\n"
+        )
+        manifests.append(manifest)
+
+        flag = "" if not manifest["faults"] else f"  [{len(manifest['faults'])} fault(s)]"
+        print(f"[out] {target / png_name}{flag}")
+
+    return manifests
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -495,11 +605,36 @@ def main(argv=None) -> int:
     parser.add_argument("--out-root", default=str(DEFAULT_OUT_ROOT))
     parser.add_argument("--seed", type=int, default=0, help="base seed (kind i, variant n -> seed + 100i + n - 1)")
     parser.add_argument(
+        "--reprocess",
+        metavar="SRC",
+        default=None,
+        help=(
+            "re-make every sprite of batch SRC (a name under --out-root, or a path) from "
+            "its saved raws into --batch; no backend, no key"
+        ),
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="print every prompt and the cost estimate; no key, no network, no files",
     )
     args = parser.parse_args(argv)
+
+    if args.reprocess is not None:
+        if args.dry_run:
+            _die("--reprocess re-makes sprites from raws; it prints no prompts, so it cannot combine with --dry-run")
+        if args.kinds is not None:
+            _die("--reprocess re-makes every sprite of the source batch; do not pass --kinds")
+        if args.variants != 1:
+            _die("--reprocess re-makes every sprite of the source batch; do not pass --variants")
+        manifests = reprocess(args.reprocess, args.out_root, args.batch)
+        faults = sum(1 for m in manifests if m["faults"])
+        print(
+            f"\n{len(manifests)} sprite(s) re-made in {Path(args.out_root) / args.batch} "
+            f"from {args.reprocess}; {len(manifests) - faults} clean, "
+            f"{faults} with size/border/colour faults"
+        )
+        return 0
 
     prompts = load_prompts()
     loops = load_loops()

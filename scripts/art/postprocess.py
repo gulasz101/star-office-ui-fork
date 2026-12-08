@@ -8,10 +8,13 @@ The three steps are deliberately separate, because each has its own failure mode
            "make white transparent" pass eats every window pane - the fixture in
            scripts/art/tests/test_artgen.py has an enclosed white window for exactly
            that reason.
-  fit      NEAREST resize into the house footprint, aspect preserved, bottom-anchored,
-           with one transparent pixel of margin on every edge. Nearest only: a bilinear
-           downscale of pixel art is a smear, and the checker would then find colours
-           that are not in the palette.
+  fit      shrink into the house footprint, aspect preserved, bottom-anchored, with one
+           transparent pixel of margin on every edge. The shrink is a MAJORITY vote
+           (`shrink_majority`, GUL-3008): the picture is mapped to the palette at full
+           size, then each sprite pixel takes the colour that covers most of its block of
+           source pixels. Nearest sampling would pick one source pixel per sprite pixel,
+           so a single JPEG speck or a pixel of the keyer's pale halo becomes a sprite
+           pixel - the stray dots the owner saw on the b2/b3 contact sheets.
   palette  the shared set-1 palette, applied by the existing quantiser in
            scripts/v3/gen_office01_art.py - imported, never copied. That module owns
            the palette (it is what the shipped office/town art was quantised through),
@@ -120,6 +123,52 @@ def key_background(img: Image.Image) -> Image.Image:
     return img
 
 
+def shrink_majority(img: Image.Image, size) -> Image.Image:
+    """Shrink an RGBA picture to exactly `size` by the majority of each source block.
+
+    The picture is palette-mapped and its alpha binarised at full size first, so the vote
+    is between palette colours and transparency only - never between two blends. Each
+    output pixel takes the value that covers most of its block of source pixels, so one
+    speck in a flat face, or one pixel of the keyer's pale halo on an outline, loses the
+    vote instead of becoming the sprite pixel.
+
+    Ties: an opaque colour beats transparency (outlines stay), then the darker colour wins
+    (lowest r + g + b), then the one first in PALETTE_RGB. A purely transparent block, and
+    a block whose colours tie on all of the above, are settled by the same ordering.
+    """
+    q = base.quantise(img.convert("RGBA"), palette=PALETTE_RGB)
+    cw, ch = q.size
+    nw, nh = size
+    src = q.load()
+    out = Image.new("RGBA", (nw, nh), (0, 0, 0, 0))
+    dst = out.load()
+    order = {rgb: index for index, rgb in enumerate(PALETTE_RGB)}
+    clear = (0, 0, 0, 0)
+
+    for j in range(nh):
+        ya = j * ch // nh
+        yb = max(ya + 1, (j + 1) * ch // nh)
+        for i in range(nw):
+            xa = i * cw // nw
+            xb = max(xa + 1, (i + 1) * cw // nw)
+            counts: dict = {}
+            for y in range(ya, yb):
+                for x in range(xa, xb):
+                    r, g, b, a = src[x, y]
+                    value = (r, g, b, 255) if a else clear
+                    counts[value] = counts.get(value, 0) + 1
+            dst[i, j] = min(
+                counts,
+                key=lambda v: (
+                    -counts[v],
+                    0 if v[3] else 1,
+                    v[0] + v[1] + v[2],
+                    order.get(v[:3], len(order)),
+                ),
+            )
+    return out
+
+
 def _fit_metrics(img: Image.Image, size):
     """The bbox, content crop and placement `fit` uses; one source for both callers."""
     img = img.convert("RGBA")
@@ -155,12 +204,24 @@ def fit(img: Image.Image, size=HOUSE_FOOTPRINT) -> Image.Image:
     return out
 
 
+def _fit_majority(img: Image.Image, size) -> Image.Image:
+    """The `fit` placement (same bbox, same 1 px transparent border) with a majority shrink."""
+    _bbox, content, nw, nh, x0, y0 = _fit_metrics(img, size)
+    if nw == 0 or nh == 0:  # pragma: no cover - an empty image has no bbox
+        return Image.new("RGBA", size, (0, 0, 0, 0))
+
+    scaled = shrink_majority(content, (nw, nh))
+    out = Image.new("RGBA", size, (0, 0, 0, 0))
+    out.paste(scaled, (x0, y0), scaled)
+    return out
+
+
 def postprocess(jpeg_bytes: bytes, size=HOUSE_FOOTPRINT) -> Image.Image:
     """JPEG bytes -> keyed, fitted, palette-locked RGBA sprite of exactly `size`."""
     raw = Image.open(BytesIO(jpeg_bytes))
     raw.load()
     keyed = key_background(raw)
-    fitted = fit(keyed, size)
+    fitted = _fit_majority(keyed, size)
     # quantise() also binarises alpha, so no semi-transparent halo can survive as an
     # off-palette blend, and it zeroes the RGB of transparent pixels.
     return base.quantise(fitted, palette=PALETTE_RGB)
@@ -185,7 +246,7 @@ def fit_loop_frame(frame_bytes: bytes, base_bytes: bytes, size, headroom: int) -
     if bbox is None or nw == 0 or nh == 0:  # pragma: no cover - a base has content
         return base.quantise(out, palette=PALETTE_RGB)
 
-    resized = frame.crop(bbox).resize((nw, nh), Image.NEAREST)
+    resized = shrink_majority(frame.crop(bbox), (nw, nh))
     out.paste(resized, (x0, y0 + headroom), resized)
 
     if headroom > 0:
@@ -194,7 +255,7 @@ def fit_loop_frame(frame_bytes: bytes, base_bytes: bytes, size, headroom: int) -
         e = round(headroom * (bottom - top) / nh)
         band = frame.crop((left, max(0, top - e), right, top))
         if band.height >= 1:
-            band = band.resize((nw, headroom), Image.NEAREST)
+            band = shrink_majority(band, (nw, headroom))
             out.paste(band, (x0, y0), band)
 
     return base.quantise(out, palette=PALETTE_RGB)

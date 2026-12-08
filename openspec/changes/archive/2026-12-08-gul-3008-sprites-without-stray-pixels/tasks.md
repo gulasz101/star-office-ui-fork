@@ -1,0 +1,4 @@
+- [x] postprocess.py: shrink_majority, used by postprocess and fit_loop_frame
+- [x] generate.py: --reprocess <src> --batch <new>
+- [x] loops.json: steam_pot and cauldron_bubbles frame lines
+- [x] Tests CLEAN AC-1, CLEAN AC-2, CLEAN AC-3

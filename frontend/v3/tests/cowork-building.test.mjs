@@ -155,7 +155,7 @@ test('W2 AC-1: cowork and furniture keys', async () => {
   // and the asset lists preload() walks
   const art = mod.TOWN_ART || {};
   assert.deepEqual(art.cowork, [
-    ['cowork', 'assets/town/cowork/cowork.png'],
+    ['cowork', 'assets/town/cowork/cowork_knee.png'],
     ['cowork_desk', 'assets/town/cowork/cowork_desk.png'],
   ], 'TOWN_ART.cowork is the shell and the desk, in that order');
   assert.ok(Array.isArray(art.furniture), 'TOWN_ART.furniture is an array of [name, path] pairs');

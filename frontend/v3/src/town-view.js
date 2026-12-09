@@ -40,7 +40,7 @@ export const TOWN_ART = {
   houses: HOUSE_KINDS.map((kind) => [kind, `assets/town/houses/${kind}.png`]),
   // the 31 B2 sprites (GUL-2870, W2): the cowork shell and its desk, then the room furniture
   cowork: [
-    ['cowork', 'assets/town/cowork/cowork.png'],
+    ['cowork', 'assets/town/cowork/cowork_knee.png'],
     ['cowork_desk', 'assets/town/cowork/cowork_desk.png'],
   ],
   furniture: FURNITURE_ART_NAMES.map((name) => [name, `assets/town/furniture/${name}.png`]),

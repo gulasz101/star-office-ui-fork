@@ -251,6 +251,40 @@ export function loopFrameKeys(name, has) {
     .filter((key) => has(key));
 }
 
+// GUL-3018: steam and bubbles are particles over the still stove and cauldron, not picture
+// frames. dx is px from the centre of the piece's sprite, dy px down from its top edge.
+export const PARTICLE_LOOP_TEXTURE = 'loop-particle';
+export const PARTICLE_LOOPS = {
+  steam_pot: {
+    dx: 5,
+    dy: 7,
+    config: {
+      lifespan: 1400, frequency: 220, quantity: 1,
+      speedX: { min: -3, max: 3 }, speedY: { min: -14, max: -8 },
+      alpha: { start: 0.8, end: 0 }, tint: 0xe8e6dc,
+    },
+  },
+  cauldron_bubbles: {
+    dx: 0,
+    dy: 19,
+    config: {
+      lifespan: 500, frequency: 300, quantity: 1,
+      x: { min: -7, max: 7 }, speedY: { min: -6, max: -3 },
+      alpha: { start: 1, end: 0 }, tint: 0xc8f0a0,
+    },
+  },
+};
+
+/**
+ * Where a particle loop's emitter stands, in world px: its piece is drawn with origin (0.5, 1)
+ * at `anchor` and is `propHeight` px tall. Null for a loop that is not a particle loop.
+ */
+export function particleOrigin(name, anchor, propHeight) {
+  const loop = PARTICLE_LOOPS[name];
+  if (!loop) return null;
+  return { x: anchor.x + loop.dx, y: anchor.y - propHeight + loop.dy };
+}
+
 const layerNamed = (map, name) => {
   const layers = Array.isArray(map && map.layers) ? map.layers : [];
   return layers.find((layer) => layer && layer.name === name) || null;
@@ -913,8 +947,6 @@ export class Town {
       if (sprites.has(name)) continue;
       const prop = objectsOf(interior, 'furniture').find((o) => o.name === LOOP_PROP[name]);
       if (!prop) continue;
-      const frames = loopFrameKeys(name, (key) => scene.textures.exists(key));
-      if (!frames.length) continue;
       const tx = Number(prop.tx);
       const ty = Number(prop.ty);
       const w = objectSize(prop, 'w');
@@ -924,6 +956,26 @@ export class Town {
       const anchor = footAnchor({
         x: o.tx + tx, y: o.ty + ty, w, h,
       });
+      const particle = PARTICLE_LOOPS[name];
+      if (particle) {
+        const key = roomPropKey(LOOP_PROP[name], (k) => scene.textures.exists(k));
+        if (key === null) continue;
+        if (!scene.textures.exists(PARTICLE_LOOP_TEXTURE)) {
+          const g = scene.make.graphics({ x: 0, y: 0 }, false);
+          g.fillStyle(0xffffff, 1);
+          g.fillRect(0, 0, 2, 2);
+          g.generateTexture(PARTICLE_LOOP_TEXTURE, 2, 2);
+          g.destroy();
+        }
+        const at = particleOrigin(name, anchor, scene.textures.getFrame(key).height);
+        const emitter = scene.add.particles(at.x, at.y, PARTICLE_LOOP_TEXTURE, particle.config)
+          .setDepth(anchor.y + 2);
+        this.shell.push(emitter);
+        sprites.set(name, emitter);
+        continue;
+      }
+      const frames = loopFrameKeys(name, (key) => scene.textures.exists(key));
+      if (!frames.length) continue;
       const sprite = scene.add.image(anchor.x, anchor.y, frames[0]).setOrigin(0.5, 1)
         .setDepth(anchor.y + 1);
       if (frames.length > 1) {

@@ -251,6 +251,41 @@ export function loopFrameKeys(name, has) {
     .filter((key) => has(key));
 }
 
+/**
+ * The ambient loops drawn as particles instead of picture frames (GUL-3037). `px` is the
+ * particle's size, `rise` how far up it climbs before it fades, `fade` its alpha at birth and at
+ * death, `scale` its fixed scale and `inset` how many px below the prop picture's top its emitter
+ * stands: props/stove.png is 32 x 64 with the chimney mouth 22 px below its top, so the steam
+ * starts at the chimney; props/cauldron.png is 32 x 44 with the brew surface 10 px below its top,
+ * so the bubbles start on the brew. The chimney mouth is the higher of the two.
+ */
+export const PARTICLE_LOOPS = {
+  steam_pot: {
+    px: 2, rise: 24, fade: [1, 0], scale: 1, inset: 22,
+    lifespan: 1400, frequency: 220, spread: 1, tint: 0xe8e6dc,
+  },
+  cauldron_bubbles: {
+    px: 2, rise: 10, fade: [1, 0], scale: 1, inset: 10,
+    lifespan: 700, frequency: 300, spread: 6, tint: 0xc8f0a0,
+  },
+};
+
+/** The 2 x 2 px white particle every particle loop emits, tinted per loop. */
+export const PARTICLE_LOOP_TEXTURE = 'loop-particle';
+
+/**
+ * Where a particle loop's emitter stands, in px: centred on the prop's foot anchor, `inset` px
+ * below the prop picture's top (so a taller picture lifts the emitter with it). Null for a loop
+ * drawn as picture frames, and without an anchor or the prop picture's height there is no origin.
+ */
+export function particleOrigin(name, anchor, propHeight) {
+  const loop = PARTICLE_LOOPS[name];
+  if (!loop || !anchor) return null;
+  const height = Number(propHeight);
+  if (!Number.isFinite(height) || height <= 0) return null;
+  return { x: anchor.x, y: anchor.y - height + loop.inset };
+}
+
 const layerNamed = (map, name) => {
   const layers = Array.isArray(map && map.layers) ? map.layers : [];
   return layers.find((layer) => layer && layer.name === name) || null;
@@ -913,8 +948,6 @@ export class Town {
       if (sprites.has(name)) continue;
       const prop = objectsOf(interior, 'furniture').find((o) => o.name === LOOP_PROP[name]);
       if (!prop) continue;
-      const frames = loopFrameKeys(name, (key) => scene.textures.exists(key));
-      if (!frames.length) continue;
       const tx = Number(prop.tx);
       const ty = Number(prop.ty);
       const w = objectSize(prop, 'w');
@@ -924,18 +957,31 @@ export class Town {
       const anchor = footAnchor({
         x: o.tx + tx, y: o.ty + ty, w, h,
       });
-      const sprite = scene.add.image(anchor.x, anchor.y, frames[0]).setOrigin(0.5, 1)
-        .setDepth(anchor.y + 1);
-      if (frames.length > 1) {
-        let frame = 0;
-        sprite.loopTimer = scene.time.addEvent({
-          delay: 260,
-          loop: true,
-          callback: () => {
-            frame = (frame + 1) % frames.length;
-            sprite.setTexture(frames[frame]);
-          },
-        });
+      // GUL-3037: steam and bubbles rise out of the prop's own still picture, so the
+      // emitter is drawn before the frame loops go looking for any pictures to cycle.
+      const art = `interior-prop-${prop.name}`;
+      const picture = PARTICLE_LOOPS[name] && scene.textures.exists(art)
+        ? scene.textures.get(art).getSourceImage() : null;
+      const origin = particleOrigin(name, anchor, picture && picture.height);
+      let sprite;
+      if (origin) {
+        sprite = this.particleEmitter(name, origin.x, origin.y, anchor.y + 2);
+      } else {
+        const frames = loopFrameKeys(name, (key) => scene.textures.exists(key));
+        if (!frames.length) continue;
+        sprite = scene.add.image(anchor.x, anchor.y, frames[0]).setOrigin(0.5, 1)
+          .setDepth(anchor.y + 1);
+        if (frames.length > 1) {
+          let frame = 0;
+          sprite.loopTimer = scene.time.addEvent({
+            delay: 260,
+            loop: true,
+            callback: () => {
+              frame = (frame + 1) % frames.length;
+              sprite.setTexture(frames[frame]);
+            },
+          });
+        }
       }
       this.shell.push(sprite);
       sprites.set(name, sprite);
@@ -945,6 +991,34 @@ export class Town {
         sprite.setVisible(false);
       }
     }
+  }
+
+  /**
+   * One particle emitter (GUL-3037): the loop's particles are born at (x, y) on its prop, rise
+   * `rise` px over their life and fade out without ever scaling. The one 2 x 2 px white texture
+   * is baked once per scene and tinted per loop, so steam and bubbles are the same tiny square.
+   */
+  particleEmitter(name, x, y, depth) {
+    const loop = PARTICLE_LOOPS[name];
+    const scene = this.scene;
+    if (!scene.textures.exists(PARTICLE_LOOP_TEXTURE)) {
+      const g = scene.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1).fillRect(0, 0, loop.px, loop.px);
+      g.generateTexture(PARTICLE_LOOP_TEXTURE, loop.px, loop.px);
+      g.destroy();
+    }
+    const climb = (loop.rise * 1000) / loop.lifespan; // px/s: rise px up by the end of its life
+    return scene.add.particles(x, y, PARTICLE_LOOP_TEXTURE, {
+      lifespan: loop.lifespan,
+      frequency: loop.frequency,
+      quantity: 1,
+      x: { min: -loop.spread, max: loop.spread },
+      speedX: { min: -loop.spread, max: loop.spread },
+      speedY: -climb,
+      alpha: { start: loop.fade[0], end: loop.fade[1] },
+      scale: loop.scale,
+      tint: loop.tint,
+    }).setDepth(depth);
   }
 
   updateShade() {

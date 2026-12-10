@@ -170,11 +170,10 @@ test('C AC-1: every resident works at its desk seat, marked sit: true and facing
       assert.deepEqual(zoneTile(work, `${at}.work`), [desk.seat.tx, desk.seat.ty], `${at}: work is desk ${i}'s seat`);
       assert.equal(work.sit, true, `${at}: work is a seated zone (sit: true)`);
 
-      // the seat below the desk means facing up the screen; desks 24..31 sit above their desk
+      // every seat is below its desk, so every agent faces up the screen
       const want = desk.seat.ty < desk.ty ? 'down' : 'up';
       assert.equal(work.face, want, `${at}: faces its desk (${want})`);
-      if (i >= 24 && i < 32) assert.equal(work.face, 'down', `${at}: annex desks 24..31 face down`);
-      else if (i < 32) assert.equal(work.face, 'up', `${at}: block desks 0..23 face up`);
+      assert.equal(work.face, 'up', `${at}: every seat is below its desk`);
 
       for (const name of ZONES) {
         const zone = zones[name];

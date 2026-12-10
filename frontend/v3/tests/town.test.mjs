@@ -181,7 +181,7 @@ test('AC-6: the cowork entrance reaches every door and desk seat on 4-way walkab
   assert.ok(elapsed < 50, `path to plot 39 door took ${elapsed.toFixed(1)} ms, budget is 50 ms`);
 });
 
-test('AC-7: 30 desks form a 6x4 block plus an annex, on blocked tiles with walkable seats', () => {
+test('AC-7: 30 desks stand in rows across the hall, on blocked tiles with walkable seats', () => {
   const n = 30;
   const t = townFor(n);
   const grid = buildTownGrid(t);
@@ -203,20 +203,9 @@ test('AC-7: 30 desks form a 6x4 block plus an annex, on blocked tiles with walka
     assert.equal(grid.blocked[d.seat.ty][d.seat.tx], false, `desk ${d.index} seat must be walkable`);
   }
 
-  const block = desks.slice(0, 24);
-  const xs = new Set(block.map((d) => d.tx));
-  const ys = new Set(block.map((d) => d.ty));
-  assert.equal(xs.size, 6, 'desks 0..23 span 6 columns');
-  assert.equal(ys.size, 4, 'desks 0..23 span 4 rows');
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
-  for (const d of desks.slice(24)) {
-    assert.ok(
-      d.tx < minX || d.tx > maxX || d.ty < minY || d.ty > maxY,
-      `desk ${d.index} at ${d.tx},${d.ty} is not in the annex, it sits inside the 6x4 block`,
-    );
+  for (const d of desks) {
+    assert.deepEqual({ tx: d.seat.tx, ty: d.seat.ty }, { tx: d.tx, ty: d.ty + 1 },
+      `desk ${d.index} at ${d.tx},${d.ty} has its seat on the tile below`);
   }
 });
 

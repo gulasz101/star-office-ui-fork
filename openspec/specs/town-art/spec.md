@@ -109,6 +109,6 @@ from, and `drawCowork()` MUST draw the desk sprite through it with `setFlipX`.
 - **WHEN** the cowork desk sprite did not load
 - **THEN** each desk is still the plain desk block standing on its desk tile's foot point
 
-#### Scenario: The shared spots stay put
+#### Scenario: The shared spots stand where agents meet
 - **WHEN** the town draws the cowork with the art on or off
-- **THEN** the coffee, rack, bay and books spots are drawn where they were before the chairs moved
+- **THEN** the coffee, rack, bay and books spots are drawn on the first tile of the `wait`, `ops`, `build` and `read` lists of `SHARED_SPOTS`

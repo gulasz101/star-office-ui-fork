@@ -1235,10 +1235,10 @@ export class Town {
       this.shell.push(img);
     }
     const spots = [
-      ['coffee', { tx: 8, ty: 1 }, 2],
-      ['rack', { tx: 12, ty: 1 }, 2],
-      ['bay', { tx: 8, ty: 7 }, 2],
-      ['books', { tx: 12, ty: 7 }, 2],
+      ['coffee', { tx: 12, ty: 1 }, 2],
+      ['rack', { tx: 12, ty: 4 }, 2],
+      ['bay', { tx: 12, ty: 7 }, 2],
+      ['books', { tx: 12, ty: 10 }, 2],
     ];
     for (const [kind, at, size] of spots) {
       const key = furnitureTexture(scene, kind);

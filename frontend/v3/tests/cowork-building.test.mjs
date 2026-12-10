@@ -367,10 +367,10 @@ test('W2 AC-4: houses, blocks and spots unchanged', () => {
     assert.equal(mine, extract(base.text), `${label} is unchanged against ${base.ref}`);
   }
 
-  // the four shared spots of the cowork keep their pictures and their tiles
+  // the four shared spots of the cowork keep their pictures and moved to the right side in GUL-2986
   const drawCowork = methodBody(now, 'drawCowork');
-  for (const spot of ["['coffee', { tx: 8, ty: 1 }, 2]", "['rack', { tx: 12, ty: 1 }, 2]",
-    "['bay', { tx: 8, ty: 7 }, 2]", "['books', { tx: 12, ty: 7 }, 2]"]) {
+  for (const spot of ["['coffee', { tx: 12, ty: 1 }, 2]", "['rack', { tx: 12, ty: 4 }, 2]",
+    "['bay', { tx: 12, ty: 7 }, 2]", "['books', { tx: 12, ty: 10 }, 2]"]) {
     assert.ok(drawCowork.includes(spot), `drawCowork still contains the shared spot ${spot}`);
   }
 

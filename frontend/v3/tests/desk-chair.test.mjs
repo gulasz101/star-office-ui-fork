@@ -27,12 +27,12 @@ import { footAnchor, tileCentre, ISO_H } from '../src/iso.js';
 const SOURCE = readFileSync(new URL('../src/town-view.js', import.meta.url), 'utf8');
 
 // the four shared spots drawCowork() places, next to the shells and the desks: kind, corner in
-// the cowork, footprint size (town-view.js's own list since GUL-2870)
+// the cowork, footprint size (town-view.js's own list, moved to the right side in GUL-2986)
 const SPOTS = [
-  ['coffee', 8, 1, 2],
-  ['rack', 12, 1, 2],
-  ['bay', 8, 7, 2],
-  ['books', 12, 7, 2],
+  ['coffee', 12, 1, 2],
+  ['rack', 12, 4, 2],
+  ['bay', 12, 7, 2],
+  ['books', 12, 10, 2],
 ];
 
 // A town of `n` agents: one desk each, all inside the cowork, so the layout the checks walk is
@@ -143,8 +143,8 @@ test('DC AC-1: every desk sprite is mirrored 8 px left and 6 px down of its desk
   const layout = town(40);
   assert.equal(layout.desks.length, 40, 'a 40-agent town has 40 desks');
   const seatBelow = layout.desks.filter((d) => d.seat.ty > d.ty);
-  assert.equal(seatBelow.length, 32,
-    `32 of the 40 desks have their seat below them, got ${seatBelow.length}`);
+  assert.equal(seatBelow.length, 40,
+    'all 40 desks have their seat below them');
 
   // every desk, whichever side its seat is on: the chair is the desk sprite, mirrored, at the
   // desk tile's foot point moved by DESK_CHAIR
@@ -159,7 +159,7 @@ test('DC AC-1: every desk sprite is mirrored 8 px left and 6 px down of its desk
       `${where}: the chair is DESK_CHAIR.dy from the desk tile foot (${at.y} vs ${foot.y + mod.DESK_CHAIR.dy})`);
   }
 
-  // the 32 desks whose seat is below: there the chair foot lands on the seat, on the feet line
+  // the 40 desks whose seat is below: there the chair foot lands on the seat, on the feet line
   // of the tile the agent sits on, just right of its centre — the agent is in the chair
   for (const desk of seatBelow) {
     const foot = footAnchor({ x: desk.tx, y: desk.ty, w: 1, h: 1 });

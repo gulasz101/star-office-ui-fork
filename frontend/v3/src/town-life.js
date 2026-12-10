@@ -4,15 +4,16 @@
 
 /**
  * The four shared places in the cowork, as tiles relative to `layout.cowork`'s top-left
- * corner. The cowork is 14x12 and desks 0..23 fill columns 1..6, rows 1..8 (seats included),
- * so columns 8..13 are free: coffee bar top-left, server rack top-right, build bay
- * bottom-left, bookshelf bottom-right. Each list is a standing spot per resident.
+ * corner. They stand in columns 12..13 on the hall's right side, coffee bar, server rack,
+ * build bay and bookshelf from back to front, clear of every desk (desks use columns 1..11,
+ * `town.js`). Each list is a standing spot per resident, and the first tile of each list is
+ * where the furniture is drawn.
  */
 export const SHARED_SPOTS = {
-  wait: [{ tx: 8, ty: 1 }, { tx: 9, ty: 1 }, { tx: 8, ty: 2 }, { tx: 9, ty: 2 }],
-  ops: [{ tx: 12, ty: 1 }, { tx: 13, ty: 1 }, { tx: 12, ty: 2 }, { tx: 13, ty: 2 }],
-  build: [{ tx: 8, ty: 7 }, { tx: 9, ty: 7 }, { tx: 8, ty: 8 }, { tx: 9, ty: 8 }],
-  read: [{ tx: 12, ty: 7 }, { tx: 13, ty: 7 }, { tx: 12, ty: 8 }, { tx: 13, ty: 8 }],
+  wait: [{ tx: 12, ty: 1 }, { tx: 13, ty: 1 }, { tx: 12, ty: 2 }, { tx: 13, ty: 2 }],
+  ops: [{ tx: 12, ty: 4 }, { tx: 13, ty: 4 }, { tx: 12, ty: 5 }, { tx: 13, ty: 5 }],
+  build: [{ tx: 12, ty: 7 }, { tx: 13, ty: 7 }, { tx: 12, ty: 8 }, { tx: 13, ty: 8 }],
+  read: [{ tx: 12, ty: 10 }, { tx: 13, ty: 10 }, { tx: 12, ty: 11 }, { tx: 13, ty: 11 }],
 };
 
 const absolute = (cowork, rel) => ({ tx: cowork.x + rel.tx, ty: cowork.y + rel.ty });

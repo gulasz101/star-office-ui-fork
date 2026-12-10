@@ -191,27 +191,29 @@ const coworkRect = (plaza) => ({
   h: COWORK_H,
 });
 
-// The cowork: a 6-wide, 4-deep block of 24 desks with a seat under each, then an annex of
-// up to 16 more below it, outside the block's bounding box.
+// The cowork's desks (GUL-2986): rows 1, 3, 5, 7 and 9, each seat on the tile below its desk.
+// Column 6 is the aisle, column 0 and row 11 are walkways, columns 12..13 hold the shared
+// spots (town-life.js). Desks fill the four front rows first, taking a column on each side of
+// the aisle in turn and working inward (1 and 11, then 2 and 10, ...), so thirteen agents
+// already sit in four rows on both sides; row 9 closes the hall at fifty desks. Desk 50 and
+// later reuse the list (GUL-2371).
+const DESK_ROWS = [1, 3, 5, 7];
+const HALL_COLUMNS = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11];
+const DESK_TILES = [];
+// the four front rows: one column on each side of the aisle per band, inward from the walls
+for (let band = 0; band < HALL_COLUMNS.length / 2; band++) {
+  for (const gy of DESK_ROWS) DESK_TILES.push([1 + band, gy], [11 - band, gy]);
+}
+// row 9 closes the hall
+for (const gx of HALL_COLUMNS) DESK_TILES.push([gx, 9]);
+
 const deskFor = (i, cowork) => {
-  let gx;
-  let gy;
-  let sy;
-  if (i < 24) {
-    gx = 1 + (i % 6);
-    gy = 1 + 2 * Math.floor(i / 6);
-    sy = gy + 1;
-  } else {
-    const k = i - 24;
-    gx = 1 + (k % 8);
-    gy = k < 8 ? 9 : 10;
-    sy = gy === 9 ? 8 : 11;
-  }
+  const [gx, gy] = DESK_TILES[i % DESK_TILES.length];
   return {
     index: i,
     tx: cowork.x + gx,
     ty: cowork.y + gy,
-    seat: { tx: cowork.x + gx, ty: cowork.y + sy },
+    seat: { tx: cowork.x + gx, ty: cowork.y + gy + 1 },
   };
 };
 

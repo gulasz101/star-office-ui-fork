@@ -1,6 +1,7 @@
 /**
- * house-dialog-frame.test.mjs — GUL-3094 red stage (spec revision cbd852cc, replacing the
- * PR #56 file written for another design).
+ * house-dialog-frame.test.mjs — GUL-3094 red stage. Written for spec revision cbd852cc and
+ * carried over unchanged when the order resumed on revision ba3608f0; it replaces the PR #56
+ * file written for another design.
  *
  * The house dialog opens a room into a dark slab: `roomTexture()` paints the whole room canvas
  * `#1b1f2b` before the floor diamond, the dialog camera paints `#1b1410` behind a box sized

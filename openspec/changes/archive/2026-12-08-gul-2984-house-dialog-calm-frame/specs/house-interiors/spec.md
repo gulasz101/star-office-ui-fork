@@ -1,16 +1,18 @@
 ## ADDED Requirements
 
-### Requirement: A room fits a calm frame
-The house dialog SHALL size its room box from the room's own drawn bounds, floor and props
-alike, at the dialog zoom plus a 16 px margin on every side, and its camera MUST paint the slate
-backdrop (`ROOM_BACKDROP`, `#9fb3b8`) round the room while the room canvas paints no fill of its
-own. The card next to the room SHALL be an opaque panel only as tall as its content, and the town
-behind the dialog MUST be dimmed.
+### Requirement: The house dialog frames the room without dark space
+The house dialog SHALL frame the open room tightly: the room box MUST be as large as the room's
+floor and furniture at the dialog's whole-number zoom plus a 16 px margin on each side, and every
+part of the box the room does not cover MUST show the slate backdrop `#9fb3b8`, never a dark
+fill. The agent's card MUST be an opaque panel only as tall as its content, and the town behind
+the dialog MUST be dimmed while the dialog is open.
 
-#### Scenario: A prop above the floor
-- **WHEN** a house whose room holds a prop standing above its floor is opened
-- **THEN** the frame holds the whole room, that prop included, with a 16 px slate margin round it
+#### Scenario: Opening a house on a wide screen
+- **WHEN** a person opens a house at 1440x900
+- **THEN** the room box is the room's size at the dialog zoom plus 16 px on each side
+- **AND** around the floor and furniture the box shows only the slate backdrop
 
-#### Scenario: The room in the frame
-- **WHEN** the dialog is open
-- **THEN** the room canvas shows no dark fill, the card is opaque and content-high, and the town behind is dimmed
+#### Scenario: Opening a house on a phone
+- **WHEN** a person opens a house at 390x844
+- **THEN** the room box is the room's size at zoom 1 plus 16 px on each side
+- **AND** the card sits under the room and is only as tall as its text

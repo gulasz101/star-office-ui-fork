@@ -16,10 +16,10 @@
 //   insideHouse(plot, tx, ty)  true when a town tile is inside that plot's house footprint
 //   dialogZoom(box, room)  the whole-number zoom at which a room fits the dialog box
 //   ROOM_BACKDROP        '#9fb3b8' — the slate the dialog camera paints round a room (GUL-2984)
-//   DIALOG_MARGIN        16 — the slate margin round the room, in screen px
-//   roomBounds(images)  the union of a room's drawn rects, in world px
-//   dialogSpace(bounds, zoom)  the CSS size of the dialog's room box, margin included
-//   dialogFrame(bounds, zoom)  the camera viewport inside that box, margin inset
+//   DIALOG_PAD           16 — the slate margin round the room, in screen px
+//   roomBounds(rects)   the union of a room's bounds rects, in world px
+//   dialogSpace(viewport)  the most screen space the dialog's room box may take
+//   dialogFrame(space, bounds)  zoom and CSS size of the room box for a room's bounds
 //   loopsFor(interior, activity) the ambient loops a room plays
 
 import { HOME_KINDS, homeActivity } from './homelife.js';
@@ -58,31 +58,25 @@ export function dialogZoom(box, room) {
 }
 
 // GUL-2984: the dialog no longer swims a room in dark fill. The camera paints this slate round
-// the room, the room box is the room's own bounds at the dialog zoom plus DIALOG_MARGIN on every
-// side, and the camera viewport is that box minus the margin.
+// the room, the room box is the room's own bounds at the dialog zoom plus DIALOG_PAD on every
+// side, and the camera viewport is that box's inside.
 export const ROOM_BACKDROP = '#9fb3b8';
-export const DIALOG_MARGIN = 16;
+export const DIALOG_PAD = 16; // CSS px between the room and the frame, each side
 
-/**
- * The box a room's images fill, in world px: the union of each image's drawn rect. An image is
- * read as x, y, width, height (its frame size) and originX, originY (a missing origin counts as
- * 0), so a prop standing above the floor widens the box instead of being cropped. No images, or
- * none with a positive size, give null.
- */
-export function roomBounds(images) {
-  const list = Array.isArray(images) ? images : [];
+/** Union of Phaser bounds ({x, y, width, height}) as {x, y, w, h}; null for no rects. */
+export function roomBounds(rects) {
+  const list = Array.isArray(rects) ? rects : [];
   let left = Infinity;
   let top = Infinity;
   let right = -Infinity;
   let bottom = -Infinity;
-  for (const image of list) {
-    if (!image || typeof image !== 'object') continue;
-    const w = Number(image.width);
-    const h = Number(image.height);
-    if (!(w > 0) || !(h > 0)) continue;
-    const x = Number(image.x) - (Number(image.originX) || 0) * w;
-    const y = Number(image.y) - (Number(image.originY) || 0) * h;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+  for (const rect of list) {
+    if (!rect || typeof rect !== 'object') continue;
+    const w = Number(rect.width);
+    const h = Number(rect.height);
+    const x = Number(rect.x);
+    const y = Number(rect.y);
+    if (!(w > 0) || !(h > 0) || !Number.isFinite(x) || !Number.isFinite(y)) continue;
     left = Math.min(left, x);
     top = Math.min(top, y);
     right = Math.max(right, x + w);
@@ -92,23 +86,21 @@ export function roomBounds(images) {
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
-/** The CSS size of the `.house-room` box: the room's bounds at `zoom` plus a 16 px margin. */
-export function dialogSpace(bounds, zoom) {
-  const z = Number(zoom) || 0;
+/** The most screen space the room box may take in a viewport {w, h}. */
+export function dialogSpace(viewport) {
   return {
-    w: Math.round(bounds.w * z + 2 * DIALOG_MARGIN),
-    h: Math.round(bounds.h * z + 2 * DIALOG_MARGIN),
+    w: Math.min(640, Math.floor(viewport.w * 0.92)),
+    h: Math.min(440, Math.floor(viewport.h * 0.55)),
   };
 }
 
-/** The camera viewport inside that box: the room at the zoom, inset by the 16 px margin. */
-export function dialogFrame(bounds, zoom) {
-  const z = Number(zoom) || 0;
+/** Zoom and CSS size of the room box for a room's bounds {w, h} inside space {w, h}. */
+export function dialogFrame(space, bounds) {
+  const zoom = dialogZoom({ w: space.w - 2 * DIALOG_PAD, h: space.h - 2 * DIALOG_PAD }, bounds);
   return {
-    x: DIALOG_MARGIN,
-    y: DIALOG_MARGIN,
-    w: Math.round(bounds.w * z),
-    h: Math.round(bounds.h * z),
+    zoom,
+    w: Math.ceil(bounds.w * zoom) + 2 * DIALOG_PAD,
+    h: Math.ceil(bounds.h * zoom) + 2 * DIALOG_PAD,
   };
 }
 

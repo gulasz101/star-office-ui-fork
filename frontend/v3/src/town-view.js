@@ -347,8 +347,6 @@ function roomTexture(scene, kind, variant, map) {
   const tex = scene.textures.createCanvas(key, box.w, box.h);
   const c = tex.context;
   c.imageSmoothingEnabled = false;
-  c.fillStyle = '#1b1f2b';
-  c.fillRect(0, 0, box.w, box.h);
   const at = (tx, ty) => ({ x: (tx - ty) * 16 - box.x, y: (tx + ty) * 8 - box.y });
   for (const name of ['floor', 'walls']) {
     const layer = layerNamed(map, name);

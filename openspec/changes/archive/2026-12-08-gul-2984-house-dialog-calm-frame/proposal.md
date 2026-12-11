@@ -1,22 +1,16 @@
-# House dialog: replace the dark empty spaces with a tasteful room frame
+# House dialog: the room on a calm ground
 
 ## Why
-The house dialog (GUL-2954, GUL-2976) opens a room, but the second camera paints `#1b1410`
-round it and the room is sized from the floor picture alone, so every prop standing above the
-floor is cropped and everything the room does not cover is a dark slab. The card beside it is
-still semi-transparent and stretched to the room's height, so the dark shows through it too.
-The owner asked for a tasteful room frame instead of those dark empty spaces (GUL-2984).
+The owner on GUL-2984: the house dialog opens, but the room sits in dark empty space (a navy
+rectangle behind the floor, a dark band round the room, a half-empty dark card).
 
 ## What Changes
-- A room is measured by its own drawn bounds (floor and every prop), not by its floor picture.
-- The dialog's room box is those bounds at the dialog zoom plus a 16 px margin on every side,
-  and the camera viewport is the box minus that margin.
-- The camera paints a slate backdrop (`ROOM_BACKDROP`, `#9fb3b8`) round the room; the room
-  canvas keeps no fill of its own, the card is an opaque panel only as tall as its content, and
-  the town behind the dialog is dimmed.
+- The room canvas is transparent outside the floor.
+- The room box fits the room's floor and furniture at the dialog zoom plus a 16 px margin; the
+  ground round the room is slate blue `#9fb3b8`.
+- The agent's card is opaque and only as tall as its content; the town behind the dialog is dimmed.
 
 ## Impact
 - Capabilities: `house-interiors` (ADDED).
-- Code: `frontend/v3/src/interiors.js`, `frontend/v3/src/house-dialog.js`,
-  `frontend/v3/index.html`.
-- Tests: `frontend/v3/tests/house-dialog-frame.test.mjs` (FRAME AC-1, FRAME AC-2).
+- Code: `frontend/v3/src/interiors.js`, `house-dialog.js`, `town-view.js`, `frontend/v3/index.html`,
+  `frontend/v3/tests/cowork-building.test.mjs` (one pinned function leaves W2's list).

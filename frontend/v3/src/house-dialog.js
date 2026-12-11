@@ -5,10 +5,9 @@
 // Escape, the close button and a click outside close it; the town camera never moves.
 //
 // GUL-2984: the camera no longer paints a dark slab round the room. The room box is the room's
-// own drawn bounds at the dialog zoom plus a 16 px margin (interiors.js roomBounds/dialogSpace),
-// the camera viewport is that box (dialogFrame is the room's frame inside it) and it paints the
-// slate ROOM_BACKDROP round the room.
-import { ROOM_OFFSET, ROOM_BACKDROP, dialogZoom, dialogSpace, dialogFrame, roomBounds, insideHouse } from './interiors.js';
+// own drawn bounds at the dialog zoom plus a 16 px margin (interiors.js roomBounds/dialogFrame),
+// the camera viewport is that box's inside and it paints the slate ROOM_BACKDROP round the room.
+import { ROOM_OFFSET, ROOM_BACKDROP, dialogSpace, dialogFrame, roomBounds, insideHouse } from './interiors.js';
 import { project, unproject } from './iso.js';
 import { RoomCard } from './card.js';
 
@@ -57,46 +56,37 @@ export class HouseDialog {
     this.building.updateRoofs();
   }
 
-  /** The images of the open room (its floor and props), or null while the town has not drawn it. */
-  roomImages() {
-    const office = this.office;
-    const images = office && this.building.rooms && this.building.rooms.get(office.plot.index);
-    return images && images.length ? images : null;
-  }
-
   update() {
     const office = this.office;
     if (!office) return;
-    this.fitRoom();
+    this.fitRoom(office);
     this.syncMirror(office);
   }
 
   /**
    * Fit the room box and the camera to what the room actually draws (GUL-2984): the box is the
-   * room's bounds at the dialog zoom plus a 16 px margin, the camera covers the box and paints
-   * the slate backdrop, and the room's frame is centred — so the margin is the frame and the
+   * room's bounds at the dialog zoom plus a 16 px margin, the camera covers the box's inside and
+   * paints the slate backdrop, and it is centred on the room — so the margin is the frame and the
    * props above the floor are inside it, not cropped.
    */
-  fitRoom() {
-    const bounds = roomBounds(this.roomImages());
+  fitRoom(office) {
+    const images = this.building.rooms && this.building.rooms.get(office.plot.index);
+    const bounds = roomBounds((images || []).map((image) => image.getBounds()));
     if (!bounds || !this.roomBox) return;
+    const frame = dialogFrame(dialogSpace({ w: window.innerWidth, h: window.innerHeight }), bounds);
+    // The zoom is dialogZoom( space minus the 16 px pad, bounds ); dialogFrame() applies it.
+    if (this.roomBox.style.width !== `${frame.w}px`) this.roomBox.style.width = `${frame.w}px`;
+    if (this.roomBox.style.height !== `${frame.h}px`) this.roomBox.style.height = `${frame.h}px`;
     const canvas = this.scene.game.canvas.getBoundingClientRect();
-    const zoom = dialogZoom({ w: canvas.width, h: canvas.height }, { w: bounds.w, h: bounds.h });
-    const space = dialogSpace(bounds, zoom);
-    const frame = dialogFrame(bounds, zoom);
-    this.roomBox.style.width = `${space.w}px`;
-    this.roomBox.style.height = `${space.h}px`;
     const box = this.roomBox.getBoundingClientRect();
-    const w = Math.round(box.width);
-    const h = Math.round(box.height);
+    const x = Math.round(box.left - canvas.left + this.roomBox.clientLeft);
+    const y = Math.round(box.top - canvas.top + this.roomBox.clientTop);
+    const w = this.roomBox.clientWidth;
+    const h = this.roomBox.clientHeight;
     if (!(w > 0) || !(h > 0)) return;
-    const x = Math.round(box.left - canvas.left);
-    const y = Math.round(box.top - canvas.top);
     this.cam.setViewport(x, y, w, h);
-    this.cam.setZoom(zoom);
-    // The frame's centre is the room's centre, so centring it in the box leaves exactly the
-    // frame's inset (frame.x/frame.y) of slate all round the room.
-    this.cam.centerOn(bounds.x + frame.w / (2 * zoom), bounds.y + frame.h / (2 * zoom));
+    this.cam.setZoom(frame.zoom);
+    this.cam.centerOn(bounds.x + bounds.w / 2, bounds.y + bounds.h / 2);
   }
 
   /**

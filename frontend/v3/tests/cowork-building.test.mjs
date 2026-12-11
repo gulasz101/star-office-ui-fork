@@ -354,10 +354,10 @@ test('W2 AC-4: houses, blocks and spots unchanged', () => {
   // the AC-4 command greps this line: it names the ref the comparison really read
   console.log(`W2 AC-4 base compared: ${base.ref}`);
 
+  // The room canvas is `house-interiors`' business now (GUL-3094), so roomTexture is not pinned.
   const pieces = [
     ['function houseTexture', (text) => functionBody(text, 'houseTexture')],
     ['function furnitureTexture', (text) => functionBody(text, 'furnitureTexture')],
-    ['function roomTexture', (text) => functionBody(text, 'roomTexture')],
     ['const windowSpot', (text) => constBody(text, 'windowSpot')],
     ['drawHouses()', (text) => methodBody(text, 'drawHouses')],
   ];

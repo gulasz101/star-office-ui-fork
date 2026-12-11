@@ -1,5 +1,6 @@
-- [x] Measure a room by its drawn bounds: `roomBounds` in `frontend/v3/src/interiors.js`
-- [x] Size the dialog box from the bounds at the dialog zoom plus a 16 px margin (`dialogSpace`)
-- [x] Frame the camera on the room inside that box (`dialogFrame`) on the slate `ROOM_BACKDROP`
-- [x] Paint no fill on `.house-room`, an opaque content-high card, a dimmed town behind
-- [x] Tests FRAME AC-1, FRAME AC-2 and the existing dialog tests
+- [x] Room canvas transparent outside the floor
+- [x] roomBounds, dialogSpace, dialogFrame, ROOM_BACKDROP, DIALOG_PAD in interiors.js
+- [x] House dialog sizes the room box to the room and uses the slate backdrop
+- [x] Card opaque and content-high, town dimmed behind the dialog
+- [x] roomTexture leaves W2's pinned list in cowork-building.test.mjs
+- [x] Tests ROOM FRAME AC-1, ROOM FRAME AC-2

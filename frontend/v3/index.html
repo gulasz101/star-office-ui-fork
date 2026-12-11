@@ -43,9 +43,10 @@
       color: #f4ead2; font: 11px/1.45 monospace; padding: 10px 12px;
       max-width: 96vw; max-height: 92vh; overflow: auto; }
     .house-room { /* GUL-2984: JS sizes the box from the room's own bounds and the dialog camera
-       paints the slate backdrop (interiors.js ROOM_BACKDROP, background: #9fb3b8;) on the game
-       canvas inside this box's rect; the box itself paints no fill, or it would cover the room,
-       and the card is opaque and only as tall as its content. */
+       paints interiors.js ROOM_BACKDROP on the game canvas inside this box's rect; the box
+       paints the same slate ground behind that canvas, and the card is opaque and only as tall
+       as its content. */
+      background: #9fb3b8;
       border: 3px solid #6b4428; box-shadow: 0 0 0 2px #120a06, 0 6px 24px #0008; }
     #house-card { position: relative; align-self: flex-start; width: 330px; max-width: 100%; padding: 10px 12px;
       background: #2a1c12; border: 3px solid #6b4428; box-shadow: 0 0 0 2px #120a06, 0 6px 24px #0008; }

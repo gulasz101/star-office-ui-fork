@@ -13,12 +13,14 @@ Steps (the numbers are the ones the ticket uses):
 
   1. start `backend/app.py` on a free port with a throwaway SQLite database, wait for `/v3/`
   2. open `/v3/?agents=agent-0..agent-5&season=summer` with the clock fixed at noon
-  3. the room is drawn: after a click the clicked house picture is gone and the pixels inside
-     its rect are the room's own floor and wall tiles, not grass
+  3. a click opens the house dialog (GUL-2954): `#house-dialog` shows, the `.house-room` box is
+     sized from the room's own bounds by JS (it has no CSS width or height), the pixels inside
+     the box are the room's own floor and wall tiles, the house picture stays solid at alpha 1,
+     and Escape and a backdrop click both close it
   4. the agent is at home: its character stands on its `homeTarget(...)` tile, visible, and
      plays the pose the target names
   5. the loop plays: a sprite over the room's loop prop swaps between two published frames
-  6. 2x zoom opens every house
+  6. 2x zoom keeps every house solid (a house never fades at any zoom; only the dialog shows a room)
 
 It prints `INTERIOR-BROWSER: PASS` and exits 0, or `INTERIOR-BROWSER: FAIL <step> <what it
 saw>` and exits 1. The three screenshots in the temp dir show what it saw.
@@ -54,9 +56,13 @@ TILE = 32
 VIEW = {'width': 1280, 'height': 800}
 # within +-8 per channel of a colour the tile actually holds
 TOLERANCE = 8
-# the click has to change the house from grass/picture to room, and the room has to read as room
-MIN_ROOM_SHARE = 0.30
-MIN_GAIN = 0.20
+# the room has to read as room inside the dialog's box. GUL-3141 centres the room in the box
+# with a frame margin, so the wall band is the middle of the box (0.25-0.75), not the top:
+# measured against the real published tiles in a real Chromium session, the room holds 46% wall
+# and 31% floor there. These are Claude Code's calibrated bars (comment b2e400ec: "My check
+# thresholds ... match that measurement"), re-pointed at the bands the fixed rendering fills.
+MIN_FLOOR_SHARE = 0.30
+MIN_WALL_SHARE = 0.10
 HOME_WALK_S = 30
 
 
@@ -259,6 +265,30 @@ SETTLE = """
 }
 """ % SCENE
 
+# the house dialog's own state (GUL-2954): the overlay, the room box JS sizes from the room's
+# bounds, and the second camera that paints the room inside that box
+READ_DIALOG = """
+() => {
+  const scene = %s;
+  const dlg = scene.dialog;
+  const root = document.getElementById('house-dialog');
+  const box = root ? root.querySelector('.house-room') : null;
+  const bb = box ? box.getBoundingClientRect() : null;
+  const cam = dlg && dlg.cam;
+  const canvas = scene.game.canvas.getBoundingClientRect();
+  return {
+    open: Boolean(dlg && dlg.isOpen),
+    rootHidden: root ? root.hidden : null,
+    style: box ? { width: box.style.width, height: box.style.height } : null,
+    box: bb ? { x: bb.x, y: bb.y, w: bb.width, h: bb.height } : null,
+    cam: cam ? { zoom: cam.zoom, x: cam.worldView.x, y: cam.worldView.y,
+                 vpX: cam.x, vpY: cam.y, vpW: cam.width, vpH: cam.height } : null,
+    mirror: dlg && dlg.mirror ? dlg.mirror.visible : null,
+    canvas: { left: canvas.left, top: canvas.top },
+  };
+}
+""" % SCENE
+
 
 def settle(page, timeout: float = 12.0) -> dict:
     """Wait until the camera stops flying, then return where it landed."""
@@ -358,7 +388,7 @@ def run(workdir: str, headless: bool) -> None:
                     raise Failure(f'2 the page has {len(state["residents"])} residents, expected {len(AGENTS)}')
                 print(f'step 2 ok: {len(state["residents"])} residents, zoom {state["zoom"]}')
 
-                # ---- step 3: the room is drawn under the house picture ---------------
+                # ---- step 3: a click opens the house dialog --------------------------
                 hero = AGENTS[0]
                 info = state['residents'][hero]
                 kind = info['kind']
@@ -368,40 +398,68 @@ def run(workdir: str, headless: bool) -> None:
 
                 rect = house_rect(page, info['house'])
                 closed_shot = os.path.join(shots, f'1-closed-{kind}.png')
-                zoom_before = rect['zoom']
                 closed_png = shot(page, rect, closed_shot)
-                floor_before = colour_share(closed_png, floor, (0.4, 1.0), zoom_before)
-                wall_before = colour_share(closed_png, wall, (0.0, 0.25), zoom_before)
-                print(f'before click: zoom {zoom_before:.2f} floor {floor_before:.2f} wall {wall_before:.2f}')
+                floor_before = colour_share(closed_png, floor, (0.4, 1.0), rect['zoom'])
+                print(f'before click: the {kind} house picture holds {floor_before:.2f} floor-coloured pixels')
 
                 clip = clip_of(rect)
                 page.mouse.click(clip['x'] + clip['width'] / 2, clip['y'] + clip['height'] / 2)
-                landed = settle(page)
-                state = page.evaluate(READ_HOUSES)
-                alphas = {int(k): v['alpha'] for k, v in state['houses'].items()}
-                print(f'after click: zoom {landed["zoom"]:.2f} alphas {alphas}')
-                if alphas.get(index) != 0:
-                    raise Failure(f'3 the clicked house picture is still at alpha {alphas.get(index)}: the click did not focus it')
-
-                rect = house_rect(page, info['house'])
-                open_shot = os.path.join(shots, f'2-room-{kind}.png')
-                open_png = shot(page, rect, open_shot)
-                floor_after = colour_share(open_png, floor, (0.4, 1.0), rect['zoom'])
-                wall_after = colour_share(open_png, wall, (0.0, 0.25), rect['zoom'])
-                print(f'after click:  floor {floor_after:.2f} wall {wall_after:.2f}')
-                if floor_after < MIN_ROOM_SHARE:
-                    raise Failure(f'3 only {floor_after:.0%} of the open room is {kind} floor (needs {MIN_ROOM_SHARE:.0%})')
-                if floor_after - floor_before < MIN_GAIN:
-                    raise Failure(f'3 the click changed the floor share by only {floor_after - floor_before:.0%}')
-
-                # back to the town: every picture is drawn again, so the fade really is per house
-                page.evaluate('%s.rig.overview(true)' % SCENE)
                 page.wait_for_timeout(800)
+
+                # the house picture never fades (GUL-2954): it stays solid at alpha 1
                 alphas = {int(k): v['alpha'] for k, v in page.evaluate(READ_HOUSES)['houses'].items()}
-                print(f'overview: alphas {alphas}')
                 if alphas.get(index) != 1:
-                    raise Failure(f'3 the house stayed open after overview: {alphas}')
-                print('step 3 ok: the clicked house opens into its own room, and closes again on overview')
+                    raise Failure(f'3 the house picture left alpha 1 ({alphas.get(index)}): houses stay solid at every zoom')
+
+                dlg = page.evaluate(READ_DIALOG)
+                if not dlg['open'] or dlg['rootHidden'] is not False:
+                    raise Failure(f'3 the click did not open #house-dialog: {json.dumps(dlg)}')
+                style = dlg['style'] or {}
+                if not style.get('width') or not style.get('height'):
+                    raise Failure('3 the .house-room box has no JS-set size: it is not sized from the room\'s bounds')
+
+                # the room shows inside the box: its own floor and wall pixels, not the house picture
+                box = dlg['box']
+                open_png = page.screenshot(clip={'x': box['x'], 'y': box['y'],
+                                                 'width': box['w'], 'height': box['h']})
+                with open(os.path.join(shots, f'2-room-{kind}.png'), 'wb') as handle:
+                    handle.write(open_png)
+                # GUL-3141: the room is centered in the box, so wall shows in the middle band and floor below
+                floor_after = colour_share(open_png, floor, (0.40, 1.0), dlg['cam']['zoom'])
+                wall_after = colour_share(open_png, wall, (0.25, 0.75), dlg['cam']['zoom'])
+                print(f'after click: dialog box {box["w"]:.0f}x{box["h"]:.0f}, floor {floor_after:.2f} wall {wall_after:.2f}')
+                if floor_after < MIN_FLOOR_SHARE:
+                    raise Failure(f'3 only {floor_after:.0%} of the dialog\'s room box is {kind} floor (needs {MIN_FLOOR_SHARE:.0%})')
+                if wall_after < MIN_WALL_SHARE:
+                    raise Failure(f'3 only {wall_after:.0%} of the room box\'s top band is {kind} wall (needs {MIN_WALL_SHARE:.0%})')
+
+                # Escape closes it, and the town camera never moved
+                cam_before = page.evaluate(SETTLE)
+                page.keyboard.press('Escape')
+                page.wait_for_timeout(500)
+                dlg = page.evaluate(READ_DIALOG)
+                if dlg['open'] or dlg['rootHidden'] is not True:
+                    raise Failure(f'3 Escape did not close #house-dialog: {json.dumps(dlg)}')
+                cam_after = page.evaluate(SETTLE)
+                if abs(cam_after['zoom'] - cam_before['zoom']) > 0.01:
+                    raise Failure(f'3 the dialog moved the town camera: zoom {cam_before["zoom"]:.2f} -> {cam_after["zoom"]:.2f}')
+
+                # a backdrop click closes it too
+                clip = clip_of(house_rect(page, info['house']))
+                page.mouse.click(clip['x'] + clip['width'] / 2, clip['y'] + clip['height'] / 2)
+                page.wait_for_timeout(500)
+                dlg = page.evaluate(READ_DIALOG)
+                if not dlg['open']:
+                    raise Failure('3 the second click did not reopen #house-dialog')
+                page.mouse.click(VIEW['width'] * 0.02, VIEW['height'] * 0.5)
+                page.wait_for_timeout(500)
+                dlg = page.evaluate(READ_DIALOG)
+                if dlg['open'] or dlg['rootHidden'] is not True:
+                    raise Failure(f'3 a backdrop click did not close #house-dialog: {json.dumps(dlg)}')
+                alphas = {int(k): v['alpha'] for k, v in page.evaluate(READ_HOUSES)['houses'].items()}
+                if any(v != 1 for v in alphas.values()):
+                    raise Failure(f'3 after the dialog closed these houses are not solid: {alphas}')
+                print('step 3 ok: a click opens #house-dialog with the room inside it, and Escape and a backdrop click close it')
 
                 # ---- step 4: the agent walks home -----------------------------------
                 home = page.evaluate(READ_HOUSES)['residents'][hero]
@@ -453,7 +511,7 @@ def run(workdir: str, headless: bool) -> None:
                 else:
                     print('step 5 skipped: this room plays no loop')
 
-                # ---- step 6: 2x zoom opens every house -------------------------------
+                # ---- step 6: 2x zoom keeps every house solid --------------------------
                 page.evaluate('%s.rig.zoomAt(2)' % SCENE)
                 page.wait_for_timeout(800)
                 state = page.evaluate(READ_HOUSES)
@@ -461,10 +519,10 @@ def run(workdir: str, headless: bool) -> None:
                 print(f'2x zoom {state["zoom"]} alphas {alphas}')
                 if state['zoom'] < 2:
                     raise Failure(f'6 the camera is at {state["zoom"]}, not 2x')
-                if any(v != 0 for v in alphas.values()):
-                    raise Failure(f'6 at 2x zoom these houses are still closed: {alphas}')
+                if any(v != 1 for v in alphas.values()):
+                    raise Failure(f'6 a house faded at 2x zoom (GUL-2954: every house stays solid): {alphas}')
                 page.screenshot(path=os.path.join(shots, '3-zoom2.png'))
-                print('step 6 ok: 2x zoom opens every house')
+                print('step 6 ok: 2x zoom keeps every house solid; a room only shows in the dialog')
 
                 if errors:
                     print('page errors:')

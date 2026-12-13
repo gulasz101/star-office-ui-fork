@@ -7,7 +7,7 @@
 // GUL-2984: the camera no longer paints a dark slab round the room. The room box is the room's
 // own drawn bounds at the dialog zoom plus a 16 px margin (interiors.js roomBounds/dialogFrame),
 // the camera viewport is that box's inside and it paints the slate ROOM_BACKDROP round the room.
-import { ROOM_OFFSET, ROOM_BACKDROP, dialogSpace, dialogFrame, roomBounds, insideHouse } from './interiors.js';
+import { ROOM_OFFSET, ROOM_BACKDROP, backdropHole, dialogSpace, dialogFrame, roomBounds, insideHouse } from './interiors.js';
 import { project, unproject } from './iso.js';
 import { RoomCard } from './card.js';
 
@@ -19,6 +19,7 @@ export class HouseDialog {
     this.root = document.getElementById('house-dialog');
     this.roomBox = this.root ? this.root.querySelector('.house-room') : null;
     this.backdrop = this.root ? this.root.querySelector('.house-backdrop') : null;
+    this.backdropClip = '';
     this.card = new RoomCard(() => this.close(), 'house-card');
     this.cam = scene.cameras.add(0, 0, 1, 1)
       .setVisible(false)
@@ -51,6 +52,7 @@ export class HouseDialog {
     this.card.hide();
     this.cam.setVisible(false);
     this.mirror.setVisible(false);
+    this.clipBackdrop(null, null);
     this.office = null;
     this.building.openIndex = null;
     this.building.updateRoofs();
@@ -72,8 +74,12 @@ export class HouseDialog {
   fitRoom(office) {
     const images = this.building.rooms && this.building.rooms.get(office.plot.index);
     const bounds = roomBounds((images || []).map((image) => image.getBounds()));
-    if (!bounds || !this.roomBox) return;
-    const frame = dialogFrame(dialogSpace({ w: window.innerWidth, h: window.innerHeight }), bounds);
+    const viewport = { w: window.innerWidth, h: window.innerHeight };
+    if (!bounds || !this.roomBox) {
+      this.clipBackdrop(viewport, null);
+      return;
+    }
+    const frame = dialogFrame(dialogSpace(viewport), bounds);
     // The zoom is dialogZoom( space minus the 16 px pad, bounds ); dialogFrame() applies it.
     if (this.roomBox.style.width !== `${frame.w}px`) this.roomBox.style.width = `${frame.w}px`;
     if (this.roomBox.style.height !== `${frame.h}px`) this.roomBox.style.height = `${frame.h}px`;
@@ -83,10 +89,23 @@ export class HouseDialog {
     const y = Math.round(box.top - canvas.top + this.roomBox.clientTop);
     const w = this.roomBox.clientWidth;
     const h = this.roomBox.clientHeight;
-    if (!(w > 0) || !(h > 0)) return;
+    if (!(w > 0) || !(h > 0)) {
+      this.clipBackdrop(viewport, null);
+      return;
+    }
+    this.clipBackdrop(viewport, box);
     this.cam.setViewport(x, y, w, h);
     this.cam.setZoom(frame.zoom);
     this.cam.centerOn(bounds.x + bounds.w / 2, bounds.y + bounds.h / 2);
+  }
+
+  /** Cut the room box out of the dimming backdrop so the canvas shows through un-dimmed. */
+  clipBackdrop(viewport, rect) {
+    if (!this.backdrop) return;
+    const clip = backdropHole(viewport, rect);
+    if (this.backdropClip === clip) return;
+    this.backdropClip = clip;
+    this.backdrop.style.clipPath = clip;
   }
 
   /**

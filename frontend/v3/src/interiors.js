@@ -20,6 +20,7 @@
 //   roomBounds(rects)   the union of a room's bounds rects, in world px
 //   dialogSpace(viewport)  the most screen space the dialog's room box may take
 //   dialogFrame(space, bounds)  zoom and CSS size of the room box for a room's bounds
+//   backdropHole(viewport, rect)  CSS clip-path cutting the room box out of the backdrop
 //   loopsFor(interior, activity) the ambient loops a room plays
 
 import { HOME_KINDS, homeActivity } from './homelife.js';
@@ -102,6 +103,33 @@ export function dialogFrame(space, bounds) {
     w: Math.ceil(bounds.w * zoom) + 2 * DIALOG_PAD,
     h: Math.ceil(bounds.h * zoom) + 2 * DIALOG_PAD,
   };
+}
+
+/**
+ * CSS clip-path cutting `rect` ({left, top, width, height}) out of `viewport` ({w, h}), or
+ * 'none' when there is no rect. Outer ring clockwise, hole anticlockwise, left/top floored and
+ * right/bottom ceiled so the hole stays open under either fill rule.
+ */
+export function backdropHole(viewport, rect) {
+  if (!rect || typeof rect !== 'object' || !viewport || typeof viewport !== 'object') return 'none';
+  const vw = Number(viewport.w);
+  const vh = Number(viewport.h);
+  const left = Number(rect.left);
+  const top = Number(rect.top);
+  const width = Number(rect.width);
+  const height = Number(rect.height);
+  if (
+    !(vw > 0) || !(vh > 0) || !Number.isFinite(vw) || !Number.isFinite(vh) ||
+    !(width > 0) || !(height > 0) || !Number.isFinite(left) || !Number.isFinite(top) ||
+    !Number.isFinite(width) || !Number.isFinite(height)
+  ) {
+    return 'none';
+  }
+  const l = Math.floor(left);
+  const t = Math.floor(top);
+  const r = Math.ceil(left + width);
+  const b = Math.ceil(top + height);
+  return `polygon(evenodd, 0px 0px, ${vw}px 0px, ${vw}px ${vh}px, 0px ${vh}px, 0px 0px, ${l}px ${t}px, ${l}px ${b}px, ${r}px ${b}px, ${r}px ${t}px, ${l}px ${t}px)`;
 }
 
 export const SHARED_PROPS = [

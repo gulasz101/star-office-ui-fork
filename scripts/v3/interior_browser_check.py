@@ -63,7 +63,7 @@ TOLERANCE = 8
 # thresholds ... match that measurement"), re-pointed at the bands the fixed rendering fills.
 MIN_FLOOR_SHARE = 0.30
 MIN_WALL_SHARE = 0.10
-HOME_WALK_S = 30
+HOME_STEP_S = 0.23
 
 
 class Failure(Exception):
@@ -221,7 +221,9 @@ READ_HOUSES = """
       rest: r.zones && r.zones.rest ? { tx: r.zones.rest.tx, ty: r.zones.rest.ty } : null,
       path: (() => {
         const t = r.character && r.character.tile;
-        const goal = home && home.tile;
+        const goal = home && home.tile
+          ? { tx: r.plot.house.x + home.tile.tx, ty: r.plot.house.y + home.tile.ty }
+          : null;
         if (!t || !goal) return null;
         const p = r.nav && r.nav.path ? r.nav.path([t.x, t.y], [goal.tx, goal.ty]) : null;
         return p ? p.length : 0;
@@ -284,6 +286,11 @@ READ_DIALOG = """
     cam: cam ? { zoom: cam.zoom, x: cam.worldView.x, y: cam.worldView.y,
                  vpX: cam.x, vpY: cam.y, vpW: cam.width, vpH: cam.height } : null,
     mirror: dlg && dlg.mirror ? dlg.mirror.visible : null,
+    mirrorInView: dlg && dlg.mirror && dlg.mirror.visible && cam ? (() => {
+      const b = dlg.mirror.getBounds();
+      const v = cam.worldView;
+      return b.x + b.width > v.x && b.x < v.x + v.width && b.y + b.height > v.y && b.y < v.y + v.height;
+    })() : false,
     canvas: { left: canvas.left, top: canvas.top },
   };
 }
@@ -465,13 +472,17 @@ def run(workdir: str, headless: bool) -> None:
                 home = page.evaluate(READ_HOUSES)['residents'][hero]
                 if not home['target']:
                     raise Failure(f'4 {hero} has no homeTarget tile (homeActivity spot is not in the map)')
+                if not home['path']:
+                    raise Failure(f'4 {hero} has no path home (from {home["tile"]} to {home["target"]})')
+                steps = max(home['path'] - 1, 0)
+                budget = steps * HOME_STEP_S * 1.5 + 5
                 activity = 'sleeping' if home['pose'] == 'lie' else 'resting'
                 page.evaluate(
                     '([id, activity]) => window.office.agent(id).do({ zone: "rest", activity,'
                     ' bubble: "at home" })',
                     [hero, activity],
                 )
-                deadline = time.time() + HOME_WALK_S
+                deadline = time.time() + budget
                 arrived = None
                 tick = 0
                 while time.time() < deadline:
@@ -493,6 +504,22 @@ def run(workdir: str, headless: bool) -> None:
                 if arrived['pose'] == 'lie' and 'sleep' not in arrived['anim']:
                     raise Failure(f'4 pose lie should play sleep, it plays {arrived["anim"]}')
                 print(f'step 4 ok: {hero} at {arrived["tile"]} playing {arrived["anim"]} for pose {arrived["pose"]}')
+
+                # ---- step 4b: the resident is drawn in its house dialog -------------
+                clip = clip_of(house_rect(page, info['house']))
+                page.mouse.click(clip['x'] + clip['width'] / 2, clip['y'] + clip['height'] / 2)
+                page.wait_for_timeout(500)
+                dlg = page.evaluate(READ_DIALOG)
+                if not dlg['open'] or not dlg['mirror'] or not dlg.get('mirrorInView'):
+                    raise Failure(f'4b {hero} is not drawn in the dialog room: {json.dumps(dlg)}')
+                box = dlg['box']
+                home_png = page.screenshot(clip={'x': box['x'], 'y': box['y'],
+                                                 'width': box['w'], 'height': box['h']})
+                with open(os.path.join(shots, f'2b-home-{kind}.png'), 'wb') as handle:
+                    handle.write(home_png)
+                page.keyboard.press('Escape')
+                page.wait_for_timeout(400)
+                print(f'step 4b ok: {hero} is drawn in the #house-dialog room')
 
                 # ---- step 5: the loop plays -----------------------------------------
                 loops = arrived['loops']

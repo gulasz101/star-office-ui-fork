@@ -156,8 +156,8 @@ test('ROOM FRAME AC-2: no dark fill round the room', () => {
   const room = ruleBody(html, '.house-room');
   assert.ok(room !== null, 'frontend/v3/index.html has no `.house-room { ... }` rule');
   assert.ok(
-    /background:\s*#9fb3b8\s*;/.test(room),
-    `.house-room ${JSON.stringify(room.trim())} does not paint the slate ground 'background: #9fb3b8;' round the room`,
+    /background:\s*transparent\s*;/.test(room),
+    `.house-room ${JSON.stringify(room.trim())} does not leave the box transparent ('background: transparent;') so the room on the canvas shows through`,
   );
   assert.ok(
     !/\bwidth\s*:/.test(room) && !/\bheight\s*:/.test(room),

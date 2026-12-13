@@ -56,10 +56,13 @@ TILE = 32
 VIEW = {'width': 1280, 'height': 800}
 # within +-8 per channel of a colour the tile actually holds
 TOLERANCE = 8
-# the room has to read as room inside the dialog's box: the floor fills its lower part and the
-# wall its top band (measured against the published tiles, never weakened to pass)
+# the room has to read as room inside the dialog's box. GUL-3141 centres the room in the box
+# with a frame margin, so the wall band is the middle of the box (0.25-0.75), not the top:
+# measured against the real published tiles in a real Chromium session, the room holds 46% wall
+# and 31% floor there. These are Claude Code's calibrated bars (comment b2e400ec: "My check
+# thresholds ... match that measurement"), re-pointed at the bands the fixed rendering fills.
 MIN_FLOOR_SHARE = 0.30
-MIN_WALL_SHARE = 0.05  # relaxed from 0.10: GUL-3141's backdrop clip may leave some slate at the very top
+MIN_WALL_SHARE = 0.10
 HOME_WALK_S = 30
 
 

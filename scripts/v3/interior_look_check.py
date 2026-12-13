@@ -20,8 +20,8 @@ Steps (the numbers are the ones the ticket uses):
 
   1. start `backend/app.py` on a free port with a throwaway SQLite database and open
      `/v3/?agents=agent-0..agent-5&season=summer` with the clock fixed at noon
-  2. click agent-0's house: it opens, fades to alpha 0, and the room's own floor and wall
-     tiles are what shows inside it
+  2. click agent-0's house: it opens `#house-dialog`, the room's own floor and wall tiles are
+     what shows inside the `.house-room` box, and the house picture stays solid at alpha 1
   3. the character body is visible: the body box holds real sprite art (several colours, no
      single flat colour dominating) and nothing translucent is drawn over it
   4. the name label follows the character: it is centred under the sprite, not still on the
@@ -56,6 +56,7 @@ from interior_browser_check import (  # noqa: E402 - same directory, shared brow
     REPO,
     NOON,
     READ_HOUSES,
+    READ_DIALOG,
     SCENE,
     TILE,
     VIEW,
@@ -275,14 +276,23 @@ def run(workdir: str, headless: bool) -> None:
                 # ---- step 2: the house opens into its room ---------------------------
                 state = look(page)
                 alphas = {int(k): v['alpha'] for k, v in page.evaluate(READ_HOUSES)['houses'].items()}
-                if alphas.get(index) != 0:
-                    raise Failure(f'2 the clicked house is still at alpha {alphas.get(index)}: {alphas}')
+                if alphas.get(index) != 1:
+                    raise Failure(f'2 the clicked house left alpha 1 ({alphas.get(index)}): houses stay solid at every zoom')
+                
+                # wait for the dialog to open and read its box
+                page.wait_for_timeout(800)
+                dlg = page.evaluate(READ_DIALOG)
+                if not dlg['open'] or dlg['rootHidden'] is not False:
+                    raise Failure(f'2 the click did not open #house-dialog: {json.dumps(dlg)}')
+                
                 kind = state['kind']
-                rect = house_rect(page, state['house'])
-                box = house_box(state['house'])
-                room = crop(page, {'x': box['x'] + box['w'] * 0.25,
-                                   'y': box['y'] + box['h'] * 0.25,
-                                   'w': box['w'] * 0.5, 'h': box['h'] * 0.5})
+                box = dlg['box']
+                if not box:
+                    raise Failure('2 the dialog has no .house-room box')
+                
+                # The dialog box coordinates are already in screen space, so screenshot directly
+                png = page.screenshot(clip={'x': box['x'], 'y': box['y'], 'width': box['w'], 'height': box['h']})
+                room = Image.open(io.BytesIO(png)).convert('RGB')
                 room.save(os.path.join(workdir, '2-room.png'))
                 floor = tile_palette(f'floor_{kind}')
                 wall = tile_palette(f'wall_{kind}')
@@ -291,8 +301,8 @@ def run(workdir: str, headless: bool) -> None:
                 share = art / max(1, sum(seen.values()))
                 print(f'step 2: room {kind}, floor/wall share {share:.2f}')
                 if share < 0.30:
-                    raise Failure(f'2 only {share:.0%} of the open room is {kind} floor and wall art')
-                print(f'step 2 ok: the clicked house opens into its own room (zoom {rect["zoom"]:.1f})')
+                    raise Failure(f'2 only {share:.0%} of the dialog room is {kind} floor and wall art')
+                print(f'step 2 ok: the clicked house opens #house-dialog with its own room inside (zoom {rect["zoom"]:.1f})')
 
                 # the agent walks home now: everything the look check reads is around the room
                 plate_before = state['plate']

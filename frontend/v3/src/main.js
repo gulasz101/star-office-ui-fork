@@ -211,9 +211,9 @@ class OfficeScene extends Phaser.Scene {
 
   // arrive = walk in from the bottom of the world; agents found already idle on page load
   // start inside their room instead
-  office(agent, arrive = true) {
+  office(agent, arrive = true, zone = null) {
     if (!this.building.offices.has(agent)) {
-      this.building.addOffice(agent, { arrive });
+      this.building.addOffice(agent, { arrive, zone });
     }
     return this.building.offices.get(agent);
   }
@@ -221,7 +221,7 @@ class OfficeScene extends Phaser.Scene {
   apply(updates) {
     const now = Date.now();
     for (const { agent, target, at } of updates) {
-      const o = this.office(agent, !at || now - at < 120_000);
+      const o = this.office(agent, !at || now - at < 120_000, target.zone);
       o.character.do(target);
       o.setLights(target.activity !== 'sleeping');
     }

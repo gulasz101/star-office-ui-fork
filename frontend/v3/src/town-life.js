@@ -82,3 +82,14 @@ export function houseLook(state, { instant = Date.now(), idleMs = 0 } = {}) {
   if (isNight(instant)) return 'asleep';
   return idleMs >= ASLEEP_IDLE_MS ? 'asleep' : 'home';
 }
+
+/**
+ * Where a resident starts when its office is created (GUL-3157): arriving agents walk in from
+ * the door (`entry`), agents found on page load start on their current target's zone (with
+ * `work` as the fallback when no usable zone is given). Returns one of `zones`, never a copy.
+ */
+export function startTile(zones, { arrive = true, zone = null } = {}) {
+  if (arrive) return zones.entry;
+  if (zone && Object.hasOwn(zones, zone) && zones[zone]) return zones[zone];
+  return zones.work;
+}

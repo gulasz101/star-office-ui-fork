@@ -9,7 +9,7 @@ import { TILE, COLORS } from './config.js';
 import { ISO_W, ISO_H, project, unproject, tileCentre, isoBox, footAnchor, houseAnchor, houseCorners } from './iso.js';
 import { HOUSE_KINDS, layoutTown, buildTownGrid, townPath, PLOT_W, PLOT_H } from './town.js';
 import { townAgentsFor } from './rooms.js';
-import { townZones, isNight, houseLook } from './town-life.js';
+import { townZones, isNight, houseLook, startTile } from './town-life.js';
 import { groundTileAt, TOWN_TILE_NAMES, swapColours } from './town-tiles.js';
 import { townDecor, TOWN_PROP_NAMES } from './town-decor.js';
 import {
@@ -694,7 +694,7 @@ export class Town {
     return hit ? this.offices.get(this.agents[hit.index]) || null : null;
   }
 
-  addOffice(agentId, { arrive = true } = {}) {
+  addOffice(agentId, { arrive = true, zone = null } = {}) {
     if (this.offices.has(agentId)) return this.offices.get(agentId);
     const index = this.agents.length;
     this.agents.push(agentId);
@@ -705,14 +705,14 @@ export class Town {
     this.grid = buildTownGrid(this.layout);
     for (const resident of this.offices.values()) resident.rebind(this.layout, this.grid);
     this.draw();
-    const resident = this.makeResident(agentId, index, arrive);
+    const resident = this.makeResident(agentId, index, arrive, zone);
     this.offices.set(agentId, resident);
     this.scene.events.emit('building-grew', resident);
     return resident;
   }
 
   /** One agent as a walking resident: its house, its zones and its character. */
-  makeResident(agentId, index, arrive) {
+  makeResident(agentId, index, arrive, zone = null) {
     const scene = this.scene;
     const plot = this.layout.plots[index];
     const layout = this.layout;
@@ -798,7 +798,7 @@ export class Town {
     const sheet = scene.textures.exists('sheet-office-01')
       ? 'sheet-office-01'
       : ensureCharacterSheet(scene, `ph-sheet-${agentId}`, AGENT_COLORS[index % AGENT_COLORS.length]);
-    const start = arrive ? resident.zones.entry : resident.zones.work;
+    const start = startTile(resident.zones, { arrive, zone });
     resident.character = new AgentCharacter(nav, { agentId, sheetKey: sheet, start });
     resident.helpers = new Helpers(resident);
 
